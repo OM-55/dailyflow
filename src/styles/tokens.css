@@ -1,0 +1,161 @@
+/**
+ * Semantic design tokens for DailyFlow.
+ * Light mode uses a warm alabaster/stone palette with crisp surface contrast,
+ * refined elevation, and distinct yet tasteful category tints.
+ * Dark mode preserves its established deep warm charcoal appearance.
+ */
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --df-bg-canvas: #efece6;
+  --df-bg-sidebar: #f6f4ef;
+  --df-bg-surface: #ffffff;
+  --df-bg-surface-muted: #faf9f6;
+  --df-bg-subtle: #e6e2d9;
+  --df-bg-hover: #dcd7cc;
+  --df-bg-today: #eef2ff;
+  --df-bg-today-body: #f8f9ff;
+
+  /* Borders */
+  --df-border-subtle: #ddd8ce;
+  --df-border-strong: #c4beb1;
+  --df-border-today: #a5b4fc;
+
+  /* Typography */
+  --df-text-primary: #181715;
+  --df-text-secondary: #525049;
+  --df-text-muted: #7d7a71;
+  --df-text-inverse: #ffffff;
+
+  /* Brand Accent */
+  --df-accent: #3653d4;
+  --df-accent-hover: #2942b8;
+  --df-accent-soft: #e0e7ff;
+  --df-accent-text: #2741b0;
+
+  /* Semantic Status */
+  --df-danger: #c93b4b;
+  --df-danger-soft: #fdecee;
+  --df-danger-border: #f3c1c7;
+  --df-warning: #b86e14;
+  --df-warning-soft: #fef4e4;
+  --df-warning-border: #f0d2a0;
+
+  /* Category Palette (Noticeable, high-legibility, tasteful tints) */
+  --df-cat-study-bg: #e7edff;
+  --df-cat-study-border: #c1ceff;
+  --df-cat-study-dot: #3b5bdb;
+  --df-cat-study-text: #2b44b3;
+
+  --df-cat-work-bg: #e2f1fc;
+  --df-cat-work-border: #b5d8f4;
+  --df-cat-work-dot: #1c7ed6;
+  --df-cat-work-text: #145ea3;
+
+  --df-cat-health-bg: #e1f5ea;
+  --df-cat-health-border: #b0e0c5;
+  --df-cat-health-dot: #2b8a57;
+  --df-cat-health-text: #1d6b41;
+
+  --df-cat-personal-bg: #fbeed7;
+  --df-cat-personal-border: #eccb94;
+  --df-cat-personal-dot: #c9731a;
+  --df-cat-personal-text: #96510d;
+
+  --df-cat-errands-bg: #fbe4e8;
+  --df-cat-errands-border: #eeb8c2;
+  --df-cat-errands-dot: #c9405b;
+  --df-cat-errands-text: #992a41;
+
+  --df-cat-other-bg: #eceae5;
+  --df-cat-other-border: #cfc9be;
+  --df-cat-other-dot: #6b675e;
+  --df-cat-other-text: #4a4740;
+
+  /* Elevation */
+  --df-shadow-xs: 0 1px 2px rgba(24, 21, 16, 0.06), 0 1px 1px rgba(24, 21, 16, 0.03);
+  --df-shadow-sm: 0 3px 10px rgba(24, 21, 16, 0.07), 0 1px 3px rgba(24, 21, 16, 0.05);
+  --df-shadow-md: 0 10px 26px rgba(24, 21, 16, 0.1), 0 3px 8px rgba(24, 21, 16, 0.05);
+
+  /* Radii */
+  --df-radius-sm: 8px;
+  --df-radius-md: 12px;
+  --df-radius-lg: 16px;
+  --df-radius-full: 9999px;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  /* Surfaces (Preserved from M1) */
+  --df-bg-canvas: #111110;
+  --df-bg-sidebar: #151513;
+  --df-bg-surface: #191917;
+  --df-bg-surface-muted: #161614;
+  --df-bg-subtle: #22221f;
+  --df-bg-hover: #2b2a26;
+  --df-bg-today: #171b2b;
+  --df-bg-today-body: #141724;
+
+  /* Borders */
+  --df-border-subtle: #2b2a26;
+  --df-border-strong: #3c3a35;
+  --df-border-today: #303d6e;
+
+  /* Typography */
+  --df-text-primary: #f2f1ec;
+  --df-text-secondary: #a8a69d;
+  --df-text-muted: #76746c;
+  --df-text-inverse: #111110;
+
+  /* Brand Accent */
+  --df-accent: #6c8cff;
+  --df-accent-hover: #839eff;
+  --df-accent-soft: #1d2542;
+  --df-accent-text: #a5b8ff;
+
+  /* Semantic Status */
+  --df-danger: #f06575;
+  --df-danger-soft: #311a1e;
+  --df-danger-border: #5a2a33;
+  --df-warning: #f0a44b;
+  --df-warning-soft: #2e2315;
+  --df-warning-border: #523d20;
+
+  /* Category Palette */
+  --df-cat-study-bg: #1c2238;
+  --df-cat-study-border: #2e3961;
+  --df-cat-study-dot: #748ffc;
+  --df-cat-study-text: #bac8ff;
+
+  --df-cat-work-bg: #172533;
+  --df-cat-work-border: #243f59;
+  --df-cat-work-dot: #4dabf7;
+  --df-cat-work-text: #a5d8ff;
+
+  --df-cat-health-bg: #162920;
+  --df-cat-health-border: #224433;
+  --df-cat-health-dot: #51cf86;
+  --df-cat-health-text: #a3e9be;
+
+  --df-cat-personal-bg: #2d2316;
+  --df-cat-personal-border: #4b3921;
+  --df-cat-personal-dot: #f59f45;
+  --df-cat-personal-text: #ffd099;
+
+  --df-cat-errands-bg: #2e1c21;
+  --df-cat-errands-border: #4e2b34;
+  --df-cat-errands-dot: #f06583;
+  --df-cat-errands-text: #ffbac8;
+
+  --df-cat-other-bg: #242320;
+  --df-cat-other-border: #3a3833;
+  --df-cat-other-dot: #9e9b92;
+  --df-cat-other-text: #d2cfc7;
+
+  /* Elevation */
+  --df-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+  --df-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --df-shadow-md: 0 10px 24px rgba(0, 0, 0, 0.45);
+}

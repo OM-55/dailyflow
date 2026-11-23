@@ -1,0 +1,134 @@
+import { CalendarDays, Cloud, CloudOff, LogOut } from 'lucide-react';
+import { Badge, Button, Card } from '@/components/ui';
+import { CATEGORY_LIST } from '@/lib/categories';
+import type { CalendarNavigationState } from '@/features/calendar/useCalendarState';
+import { MiniCalendar } from './MiniCalendar';
+
+export interface SidebarProps {
+  calendar: CalendarNavigationState;
+  userEmail?: string | null;
+  isCloudMode?: boolean;
+  isOnline?: boolean;
+  onSignOut?: () => void;
+}
+
+export function Sidebar({
+  calendar,
+  userEmail,
+  isCloudMode = false,
+  isOnline = true,
+  onSignOut,
+}: SidebarProps) {
+  return (
+    <aside
+      aria-label="Calendar sidebar"
+      className="hidden lg:flex lg:flex-col w-[272px] xl:w-[296px] shrink-0 bg-sidebar border-r border-border-subtle shadow-[var(--df-shadow-xs)]"
+    >
+      <div className="sticky top-0 flex h-screen flex-col justify-between overflow-y-auto px-4 py-5">
+        <div className="space-y-5">
+          {/* Brand Header */}
+          <div className="flex items-center gap-3 px-1">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[var(--df-radius-sm)] bg-accent text-ink-inverse shadow-[var(--df-shadow-sm)]">
+              <CalendarDays className="h-4.5 w-4.5" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="text-base font-semibold tracking-tight text-ink-primary leading-tight">
+                DailyFlow
+              </h1>
+              <p className="text-xs text-ink-muted truncate">
+                Flexible daily planner
+              </p>
+            </div>
+          </div>
+
+          {/* Mini Monthly Calendar Card */}
+          <Card elevated className="p-3.5">
+            <MiniCalendar
+              month={calendar.miniCalendarMonth}
+              today={calendar.today}
+              selectedStartDate={calendar.startDate}
+              rangeEndDate={calendar.endDate}
+              onSelectDate={calendar.selectDate}
+              onPreviousMonth={calendar.goToPreviousMonth}
+              onNextMonth={calendar.goToNextMonth}
+            />
+          </Card>
+
+          {/* Active Window Summary */}
+          <Card muted className="p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                Active Window
+              </span>
+              <Badge tone="accent">{calendar.dayRange} Days</Badge>
+            </div>
+            <p className="text-sm font-medium text-ink-primary tabular-nums">
+              {calendar.rangeSubtitle}
+            </p>
+            <p className="text-xs text-ink-secondary leading-relaxed">
+              Click any date above to jump your {calendar.dayRange}-day board directly to that day.
+            </p>
+          </Card>
+
+          {/* Category Color Legend */}
+          <div className="space-y-2.5 px-1">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+              Categories
+            </h3>
+            <div className="flex flex-wrap gap-1.5">
+              {CATEGORY_LIST.map((cat) => (
+                <Badge key={cat.id} category={cat.id} showDot>
+                  {cat.label}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Account & Sync Footer */}
+        <div className="mt-6 border-t border-border-subtle pt-3.5 px-1 space-y-2.5">
+          {isCloudMode && userEmail ? (
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-secondary">
+                  {isOnline ? (
+                    <>
+                      <Cloud className="h-3.5 w-3.5 shrink-0 text-accent" />
+                      <span>Cloud synced</span>
+                    </>
+                  ) : (
+                    <>
+                      <CloudOff className="h-3.5 w-3.5 shrink-0 text-warning" />
+                      <span className="text-warning">Offline</span>
+                    </>
+                  )}
+                </div>
+                <p
+                  className="mt-0.5 text-xs font-medium text-ink-primary truncate"
+                  title={userEmail}
+                >
+                  {userEmail}
+                </p>
+              </div>
+              {onSignOut && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={onSignOut}
+                  aria-label="Sign out"
+                  title="Sign out"
+                >
+                  <LogOut className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+          ) : (
+            <p className="text-[11px] text-ink-muted leading-relaxed">
+              Local storage mode · Scheduled events stay anchored while flexible tasks remain fluid.
+            </p>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+}

@@ -1,0 +1,228 @@
+# DailyFlow — Project Specification & Architecture
+
+> **Status:** Milestone 5 — Supabase Integration & Cloud Persistence (Ready for Review)  
+> **Product Type:** Flexible, date-based daily planning calendar (Desktop-first, mobile-responsive, future PWA)
+
+---
+
+## 1. Product Philosophy & Requirements Analysis
+
+DailyFlow is **not** a traditional 24-hour vertical timeline calendar. Users organize activities by date without being forced to place every task into an artificial hourly slot.
+
+### Core Activity Model
+
+| Concept | Definition | Scheduling Rules | Unfinished Behavior |
+| :--- | :--- | :--- | :--- |
+| **Scheduled Event** | Fixed-time commitment (e.g., *College 09:00–17:00*). | Requires `date`, `startTime`, and `endTime`. Rendered **first** in each day column, sorted chronologically. | **Never** moves automatically. Stays on its scheduled date. |
+| **Flexible Task** | Date-bound work without a fixed start time (e.g., *Study Python · 1h*). | Requires `date` and `title`. Optional `estimatedMinutes` duration and `completed` state. Rendered **below** scheduled events with no artificial time grid. | Reviewed **manually** by the user and moved to another date on demand. |
+
+### Interface Requirements
+
+1. **Desktop-first layout** with graceful responsive adaptation for mobile viewports.
+2. **Sidebar** containing a compact monthly mini-calendar for rapid date jumping.
+3. **Multi-day board** showing **5 days by default**, switchable between **3, 5, and 7 days**.
+4. **Day columns**: Each date gets a dedicated column displaying scheduled events first (with start/end times) and flexible tasks underneath.
+5. **Current date highlight**: Distinct, calm visual emphasis on today's column and date badge.
+6. **Date navigation**: Previous/next range navigation plus a quick **Today** button.
+7. **Drag and drop** (`@dnd-kit`): Reorder flexible tasks within a day or move them across day columns.
+
+### Design Direction
+
+- Clean, calm, high-craft productivity interface (no 24-hour grid lines).
+- Clear typography with tabular numerals (`font-variant-numeric: tabular-nums`) for aligned times and dates.
+- Generous spacing, subtle 1px borders, soft rounded cards, muted surfaces.
+- Distinct yet understated category colors (Work, Study, Health, Personal, Errands).
+- Semantic CSS custom properties designed from day one for both **Light** and **Dark** themes.
+
+---
+
+## 2. Application Architecture
+
+DailyFlow uses a **feature-oriented frontend architecture** backed by a thin **repository abstraction layer**. UI components never call Supabase directly—they consume typed hooks and repository interfaces.
+
+```text
+┌──────────────────────────────────────────────────────────┐
+│                     React UI Layer                       │
+│  AppShell · Sidebar (Month) · DayColumns · ActivityCard  │
+└───────────────────────────┬──────────────────────────────┘
+                            │ Typed hooks & view state
+┌───────────────────────────▼──────────────────────────────┐
+│                  Domain & State Layer                    │
+│  Calendar range math (date-fns) · Optimistic UI updates  │
+└───────────────────────────┬──────────────────────────────┘
+                            │ ActivityRepository interface
+┌───────────────────────────▼──────────────────────────────┐
+│                 Data Adapter Layer                       │
+│  Phase 1–4: LocalStorage / In-Memory Repository          │
+│  Phase 5+:  SupabaseActivityRepository (Postgres + RLS)  │
+└──────────────────────────────────────────────────────────┘
+```
+
+### Core Data Contracts (`src/types/activity.ts`)
+
+- `Activity` is a discriminated union of `ScheduledEvent | FlexibleTask` keyed on `kind: 'scheduled' | 'flexible'`.
+- All dates are stored as ISO calendar date strings (`YYYY-MM-DD`) to prevent timezone drift across day columns.
+- Scheduled event times use `HH:mm` 24-hour strings for deterministic sorting and locale-flexible formatting.
+
+### Future Supabase Readiness
+
+- `src/services/activityRepository.ts` defines async CRUD + `moveFlexibleTask` methods returning Promises, matching Supabase's async client ergonomics.
+- Planned Supabase Postgres tables:
+  - `categories` (`id`, `user_id`, `name`, `color_token`, `created_at`)
+  - `activities` (`id`, `user_id`, `kind`, `title`, `date`, `start_time`, `end_time`, `estimated_minutes`, `completed`, `position`, `category_id`, `notes`, `created_at`, `updated_at`)
+  - Row Level Security (RLS) scoped to `auth.uid() = user_id`.
+- `src/lib/env.ts` centralizes typed `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` access.
+
+---
+
+## 3. Folder Structure
+
+```text
+dailyflow/
+├── index.html
+├── package.json
+├── tsconfig.json
+├── vite.config.ts
+├── PROJECT_SPEC.md
+└── src/
+    ├── main.tsx                    # App entry point
+    ├── App.tsx                     # Full-width responsive calendar shell
+    ├── index.css                   # Tailwind v4 import & base rules
+    ├── styles/
+    │   └── tokens.css              # Semantic design tokens (refined light + dark)
+    ├── types/
+    │   ├── activity.ts             # ScheduledEvent, FlexibleTask, Activity union
+    │   └── calendar.ts             # DayRange (3|5|7), CalendarState types
+    ├── lib/
+    │   ├── cn.ts                   # clsx + tailwind-merge helper
+    │   ├── categories.ts           # Category metadata & color token mapping
+    │   └── env.ts                  # Typed environment config (Supabase-ready)
+    ├── services/
+    │   └── activityRepository.ts   # Repository interface for local/Supabase adapters
+    ├── components/
+    │   └── ui/                     # Reusable design system primitives
+    │       ├── Badge.tsx
+    │       ├── Button.tsx
+    │       ├── Card.tsx
+    │       ├── SegmentedControl.tsx
+    │       └── ActivityCardPreview.tsx
+    └── features/                   # Feature modules
+        ├── calendar/               # dateUtils, useCalendarState, CalendarHeader, CalendarGrid, DayColumn
+        ├── sidebar/                # MiniCalendar, Sidebar, MobileCalendarSheet
+        └── activities/             # Event/task modals, review drawer, DnD items (M3–M4)
+```
+
+---
+
+## 4. Key Dependencies
+
+### Installed in Milestone 1
+
+| Package | Purpose |
+| :--- | :--- |
+| `react`, `react-dom` | Core UI runtime (React 19) |
+| `typescript` | Strict static typing |
+| `vite`, `@vitejs/plugin-react` | Fast dev server and production bundler |
+| `tailwindcss`, `@tailwindcss/vite` | Utility-first CSS engine bound to semantic tokens |
+| `date-fns` | Pure, tree-shakeable date calculations |
+| `@dnd-kit/core`, `@dnd-kit/sortable`, `@dnd-kit/utilities` | Accessible drag-and-drop for flexible tasks |
+| `lucide-react` | Crisp, consistent line icons |
+| `clsx`, `tailwind-merge` | Safe conditional Tailwind class composition |
+
+### Planned for Later Milestones
+
+| Package | Milestone | Purpose |
+| :--- | :--- | :--- |
+| `@supabase/supabase-js` | M5 | Authentication & Postgres sync |
+| `vite-plugin-pwa` | M6 | Offline caching, manifest, installable PWA |
+
+---
+
+## 5. Implementation Roadmap
+
+| Milestone | Scope | Key Deliverables |
+| :--- | :--- | :--- |
+| **M1 — Foundation & Design System** *(Revised & Complete)* | Project setup, architecture, tokens, base UI kit | Vite/TS/Tailwind v4 setup, `PROJECT_SPEC.md`, refined warm light mode + preserved dark mode tokens, full-width responsive shell, `Button`, `Badge`, `Card`, `SegmentedControl`, activity card anatomy, typed data contracts & repository interface. |
+| **M2 — Calendar Shell & Navigation** *(Approved + Navigation Enhanced)* | Core layout and date engine | Full-width desktop shell with distinct sidebar mini-calendar, dynamic 3/5/7-day multi-column grid (5-day default), current date highlight, four-button header navigation (`<<`, `<`, `Today`, `>`, `>>`), cross-month/year/leap-year transitions, dedicated mobile layout with compact date strip, vertical day stack, and monthly calendar sheet. |
+| **M3 — Activities & Manual Review** *(Approved)* | Local CRUD and manual rollover workflow | Scheduled Events & Flexible Tasks with distinct behavior, universal Add/Edit/Delete modal with validation & delete confirmation, 6 categories (`Study`, `Work`, `Health`, `Personal`, `Errands`, `Other`), priorities (`Low`, `Medium`, `High`), separate completion stats, activity notes & daily notes, manual unfinished-task rollover review (`Move to Tomorrow`, `Custom Date`, `Keep on Original Date`, `Discard`), LocalStorage repository adapter behind `ActivityRepository`. |
+| **M4 — Drag & Drop** *(Approved)* | Tactile flexible-task reordering & rescheduling | `@dnd-kit` drag-and-drop for flexible tasks across day columns and within the same day in 3/5/7-day views, atomic contiguous re-indexing via `dndLogic` + `ActivityRepository` + LocalStorage, lifted `DragOverlay` & drop-zone highlights, touch-friendly `TouchSensor` + `touch-none` grip handle, keyboard accessibility (`KeyboardSensor` + ARIA announcements), scheduled events remain non-draggable. |
+| **M5 — Supabase Integration** *(Current — Ready for Review)* | Cloud persistence, Auth, RLS, Realtime & Migration | Relational SQL schema (`supabase/migrations/001_initial_schema.sql`) with strict RLS across all 6 tables, email/password Auth (`useAuth`, `AuthScreen`) with protected routes & session persistence, `SupabaseActivityRepository` (preserving `LocalStorageActivityRepository` fallback), idempotent verified LocalStorage-to-Supabase migration (`MigrationModal`), Supabase Realtime + reconnect multi-device sync, offline/error recovery UI. |
+| **M6 — Theme Polish, PWA & Deploy** | Production readiness | Persisted light/dark theme toggle, `vite-plugin-pwa` manifest & service worker, keyboard shortcuts, Vercel deployment configuration. |
+
+---
+
+## 6. M1 Revisions & M2 Implementation Log
+
+### M1 Revisions Applied
+- **Refined Light Mode (`src/styles/tokens.css`)**: Upgraded canvas to warm stone (`#EFECE6`), distinct sidebar surface (`#F6F4EF`), pure white elevated surfaces (`#FFFFFF`), muted column bodies (`#FAF9F6`), crisper borders (`#DDD8CE` / `#C4BEB1`), layered elevation shadows, more noticeable yet tasteful category tints, and prominent active/hover button & segmented-control states. Dark mode tokens preserved unchanged apart from adding matching `--df-bg-sidebar` and `--df-bg-surface-muted` layers.
+- **Full-Width Viewport Utilization**: Removed restrictive `max-w-6xl` wrapper; desktop uses full viewport width (`sidebar + flex-1 main grid`) and mobile utilizes full screen width with zero horizontal scrolling (`overflow-x-clip`).
+- **Synchronized 3/5/7-Day Selector**: Connected `SegmentedControl` to shared `useCalendarState` so selecting 3, 5, or 7 days dynamically changes the actual column count, navigation step size, and mobile date strip while preserving the starting date.
+
+### M2 Implementation Details
+- **Shared Date Engine (`src/features/calendar/dateUtils.ts`, `useCalendarState.ts`)**: Pure `date-fns` calculations anchored to the real current date (`startOfDay(new Date())`).
+- **Four-Button Header Navigation Rules (`CalendarHeader.tsx`, `useCalendarState.ts`)**:
+  - `ChevronsLeft` (`<<`): Jump backward by the full selected calendar window (`3`, `5`, or `7` days).
+  - `ChevronLeft` (`<`): Shift starting date backward by exactly `1` day.
+  - `Today`: Return immediately to the actual current date.
+  - `ChevronRight` (`>`): Shift starting date forward by exactly `1` day.
+  - `ChevronsRight` (`>>`): Jump forward by the full selected calendar window (`3`, `5`, or `7` days).
+  - Switching between `3`, `5`, and `7` days preserves the current starting date; month/year/leap-year transitions are handled via `date-fns`; sidebar mini-calendar navigation remains independent.
+- **Desktop Layout (`Sidebar.tsx`, `MiniCalendar.tsx`, `CalendarHeader.tsx`, `CalendarGrid.tsx`, `DayColumn.tsx`)**: Left sidebar with mini monthly calendar, visible-range highlight band, active window summary, and category legend; main workspace with sticky header and dynamic `grid-cols-3 | grid-cols-5 | grid-cols-7` day board showing Scheduled Events first and Flexible Tasks below.
+- **Mobile Layout (`CalendarHeader.tsx`, `MobileCalendarSheet.tsx`, `CalendarGrid.tsx`)**: Compact header with Month modal sheet trigger, 4-button + Today controls, 3/5/7-day switcher, quick-jump date strip, and full-width vertically stacked day cards.
+
+---
+
+## 7. M3 Activity Management & Rollover Architecture
+
+- **Activity Model (`src/types/activity.ts`)**:
+  - `ScheduledEvent`: fixed `startTime` + `endTime`, single card regardless of duration, optional `location`, `description`, `reminderMinutes`, and `completed` status tracked separately from flexible task statistics. Never rolls over.
+  - `FlexibleTask`: date-bound without a fixed start time, optional `estimatedMinutes` effort duration, `priority` (`low | medium | high`), optional `description`, `notes`, `reminderTime`, `completed`, `status` (`active | discarded`), `originalDate`, and `rolloverHistory`.
+  - 6 Categories (`study`, `work`, `health`, `personal`, `errands`, `other`) with consistent light & dark semantic tokens.
+  - `DailyNote`: per-date notes accessible via each column header without crowding daily columns.
+- **Manual Rollover Engine (`src/features/activities/rolloverLogic.ts`, `RolloverReviewModal.tsx`)**:
+  - Eligible items are strictly incomplete, active flexible tasks with `date < today` and no blocking recorded decision (`keep_original` for that date, `discard`, or already reviewed today).
+  - Decisions (`move_tomorrow`, `move_custom`, `keep_original`, `discard`) update the existing task record in place (zero duplication), preserve `originalDate` + `rolloverHistory`, and persist across browser reloads.
+- **Repository Layer (`src/services/activityRepository.ts`, `localStorageActivityRepository.ts`, `services/index.ts`)**:
+  - UI components consume `useActivities` -> `ActivityRepository` interface, keeping `LocalStorageActivityRepository` completely isolated so M5 can swap in `SupabaseActivityRepository` without rewriting components.
+
+
+---
+
+## 8. M4 Drag and Drop Architecture
+
+- **Scope & Guardrails**:
+  - Exclusively **Flexible Tasks** (`SortableFlexibleTask`) are draggable/sortable. **Scheduled Events** are rendered outside the droppable/sortable tree and cannot be dragged or reordered.
+  - Moving a flexible task updates its `date` and re-indexes contiguous `position` values (`0..n-1`) atomically on source and destination dates via pure `reorderFlexibleTasks` (`src/features/activities/dndLogic.ts`) -> `ActivityRepository.moveFlexibleTask` -> `LocalStorageActivityRepository`.
+  - Preserves all task metadata (`title`, `estimatedMinutes`, `category`, `priority`, `description`, `notes`, `reminderTime`, `completed`, `originalDate`, `rolloverHistory`) with zero duplication.
+- **Sensors & Accessibility (`CalendarGrid.tsx`, `SortableFlexibleTask.tsx`)**:
+  - `MouseSensor` (`distance: 6`): smooth mouse drag from anywhere on a flexible task card while preserving normal click-to-edit and checkbox toggling.
+  - `TouchSensor` (`delay: 180, tolerance: 8`) + `touch-none` drag handle: preserves smooth mobile vertical scrolling while offering touch-friendly drag interactions.
+  - `KeyboardSensor` (`sortableKeyboardCoordinates`) + custom `DndContext` ARIA `announcements`: focus any task's grip handle, press `Space`, move with Arrow keys within a day or across day columns, press `Space` to drop or `Escape` to cancel.
+- **Visual Feedback (`DayColumn.tsx`, `CalendarGrid.tsx`)**:
+  - Elevated `DragOverlay` card, dashed source slot placeholder, active drop-column highlight ring, and `"Drop task here"` cue on empty days across 3-, 5-, and 7-day views.
+
+
+---
+
+## 9. M5 Supabase Cloud Persistence Architecture
+
+- **Environment Setup**:
+  - `.env.example` documents `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (publishable/anon key only — never service-role keys).
+  - `.env.local` (gitignored) configures active local development credentials; omitting env vars cleanly falls back to `LocalStorageActivityRepository`.
+- **Relational Schema (`supabase/migrations/001_initial_schema.sql`)**:
+  - `profiles` (linked 1:1 to `auth.users`, auto-created on signup via `handle_new_user()` trigger)
+  - `categories` (per-user categories, pre-seeded with `study`, `work`, `health`, `personal`, `errands`, `other` on signup)
+  - `scheduled_events` (fixed `start_time`/`end_time`, `location`, `reminder_minutes`, `completed`, `client_local_id`, future recurrence hooks `recurrence_rule` & `recurrence_parent_id`)
+  - `flexible_tasks` (`estimated_minutes`, `priority`, `notes`, `reminder_time`, `completed`, `status`, `position`, `original_date`, `client_local_id`, future recurrence hooks)
+  - `rollover_decisions` (FK strictly to `flexible_tasks(id)` on delete cascade — schema-level guarantee that scheduled events never roll over)
+  - `daily_notes` (unique per `(user_id, date)`)
+- **Row Level Security (RLS)**:
+  - Enabled on all 6 tables with explicit `SELECT`, `INSERT`, `UPDATE`, and `DELETE` policies enforcing `(select auth.uid()) = user_id` (and `id` on `profiles`).
+- **Authentication (`src/features/auth/useAuth.ts`, `AuthScreen.tsx`)**:
+  - Email/password login & registration, persisted Supabase sessions across browser refreshes, protected calendar gate, loading states, error/confirmation feedback, and sign-out controls on desktop & mobile.
+- **Repository Migration & Multi-Device Sync (`src/services/supabaseActivityRepository.ts`, `useActivities.ts`)**:
+  - `SupabaseActivityRepository` implements `ActivityRepository` + `subscribe()` using Supabase Realtime (`postgres_changes` filtered by `user_id`) plus automatic refresh on network reconnection and tab focus.
+  - Offline detection & cloud error recovery banners with manual **Retry Sync**.
+- **Safe LocalStorage Migration (`src/features/migration/localMigrationService.ts`, `MigrationModal.tsx`)**:
+  - Detects existing `dailyflow:v1:activities` and `dailyflow:v1:daily_notes` after login.
+  - Requires explicit user confirmation, uses `client_local_id` unique indexes to guarantee zero duplicates even if interrupted/retried, merges conflicting daily notes without overwriting cloud notes, preserves rollover history, and clears LocalStorage ONLY after cloud read-back verification confirms 100% of records exist.

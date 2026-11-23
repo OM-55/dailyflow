@@ -1,0 +1,66 @@
+@import 'tailwindcss';
+@import './styles/tokens.css';
+
+@theme inline {
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+
+  --color-canvas: var(--df-bg-canvas);
+  --color-sidebar: var(--df-bg-sidebar);
+  --color-surface: var(--df-bg-surface);
+  --color-surface-muted: var(--df-bg-surface-muted);
+  --color-subtle: var(--df-bg-subtle);
+  --color-hover: var(--df-bg-hover);
+  --color-today: var(--df-bg-today);
+  --color-today-body: var(--df-bg-today-body);
+
+  --color-border-subtle: var(--df-border-subtle);
+  --color-border-strong: var(--df-border-strong);
+  --color-border-today: var(--df-border-today);
+
+  --color-ink-primary: var(--df-text-primary);
+  --color-ink-secondary: var(--df-text-secondary);
+  --color-ink-muted: var(--df-text-muted);
+  --color-ink-inverse: var(--df-text-inverse);
+
+  --color-accent: var(--df-accent);
+  --color-accent-hover: var(--df-accent-hover);
+  --color-accent-soft: var(--df-accent-soft);
+  --color-accent-text: var(--df-accent-text);
+
+  --color-danger: var(--df-danger);
+  --color-danger-soft: var(--df-danger-soft);
+  --color-danger-border: var(--df-danger-border);
+  --color-warning: var(--df-warning);
+  --color-warning-soft: var(--df-warning-soft);
+  --color-warning-border: var(--df-warning-border);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    min-height: 100%;
+  }
+
+  body {
+    margin: 0;
+    width: 100%;
+    overflow-x: clip;
+    font-family: var(--font-sans);
+    background-color: var(--df-bg-canvas);
+    color: var(--df-text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  * {
+    box-sizing: border-box;
+    border-color: var(--df-border-subtle);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
