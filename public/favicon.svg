@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="df-grad" x1="0" y1="0" x2="0" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3653d4" />
+      <stop offset="100%" stop-color="#2942b8" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#df-grad)" />
+  <rect x="20" y="10" width="4" height="8" rx="2" fill="#e0e7ff" />
+  <rect x="40" y="10" width="4" height="8" rx="2" fill="#e0e7ff" />
+  <rect x="13" y="15" width="38" height="36" rx="6" fill="#ffffff" />
+  <path d="M13 21a6 6 0 0 1 6-6h26a6 6 0 0 1 6 6v3H13v-3Z" fill="#e0e7ff" />
+  <rect x="17" y="27" width="30" height="7" rx="2.5" fill="#4c6ef5" />
+  <rect x="17" y="37" width="4.5" height="4.5" rx="1.2" fill="#2b8a57" />
+  <rect x="24" y="38" width="21" height="2.5" rx="1.25" fill="#94a3b8" />
+  <rect x="17" y="44" width="4.5" height="4.5" rx="1.2" fill="#4c6ef5" />
+  <rect x="24" y="45" width="16" height="2.5" rx="1.25" fill="#94a3b8" />
+</svg>

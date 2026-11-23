@@ -72,7 +72,7 @@ export function CalendarHeader({
               size="icon"
               onClick={calendar.goToPreviousRange}
               aria-label={`Jump backward ${windowLabel}`}
-              title={`Jump backward ${windowLabel}`}
+              title={`Jump backward ${windowLabel} (Shift + ←)`}
             >
               <ChevronsLeft className="h-4 w-4" />
             </Button>
@@ -81,7 +81,7 @@ export function CalendarHeader({
               size="icon"
               onClick={calendar.goToPreviousDay}
               aria-label="Previous day"
-              title="Previous day (1 day back)"
+              title="Previous day (←)"
             >
               <ChevronLeft className="h-4 w-4" />
             </Button>
@@ -99,7 +99,7 @@ export function CalendarHeader({
               size="icon"
               onClick={calendar.goToNextDay}
               aria-label="Next day"
-              title="Next day (1 day forward)"
+              title="Next day (→)"
             >
               <ChevronRight className="h-4 w-4" />
             </Button>
@@ -108,7 +108,7 @@ export function CalendarHeader({
               size="icon"
               onClick={calendar.goToNextRange}
               aria-label={`Jump forward ${windowLabel}`}
-              title={`Jump forward ${windowLabel}`}
+              title={`Jump forward ${windowLabel} (Shift + →)`}
             >
               <ChevronsRight className="h-4 w-4" />
             </Button>

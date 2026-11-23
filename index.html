@@ -4,7 +4,32 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#efece6" />
-    <title>DailyFlow — Flexible Daily Planning Calendar</title>
+    <meta
+      name="description"
+      content="Plan your days. Not every minute. DailyFlow is a flexible daily planning calendar combining scheduled events, flexible tasks, and manual rollover."
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="DailyFlow" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <title>DailyFlow — Plan your days. Not every minute.</title>
+    <!-- Anti-flash theme bootstrap: applies persisted or system theme before first paint -->
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('dailyflow:v1:theme') || 'light';
+          var isDark =
+            pref === 'dark' ||
+            (pref === 'system' &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', isDark ? '#111110' : '#efece6');
+        } catch (_) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link

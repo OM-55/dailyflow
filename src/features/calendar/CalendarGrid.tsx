@@ -179,6 +179,7 @@ export interface CalendarGridProps {
   ) => Promise<void>;
   onAddForDate: (isoDate: ISODateString) => void;
   onOpenDailyNote: (isoDate: ISODateString) => void;
+  onDragActiveChange?: (active: boolean) => void;
 }
 
 export function CalendarGrid({
@@ -193,6 +194,7 @@ export function CalendarGrid({
   onMoveFlexibleTask,
   onAddForDate,
   onOpenDailyNote,
+  onDragActiveChange,
 }: CalendarGridProps) {
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [overDate, setOverDate] = useState<ISODateString | null>(null);
@@ -313,8 +315,9 @@ export function CalendarGrid({
 
       setActiveTaskId(id);
       setOverDate(task.date);
+      onDragActiveChange?.(true);
     },
-    [activities],
+    [activities, onDragActiveChange],
   );
 
   const handleDragOver = useCallback(
@@ -338,6 +341,7 @@ export function CalendarGrid({
 
       setActiveTaskId(null);
       setOverDate(null);
+      onDragActiveChange?.(false);
 
       if (!over) return;
 
@@ -367,13 +371,14 @@ export function CalendarGrid({
 
       void onMoveFlexibleTask(taskId, target.targetDate, target.targetIndex);
     },
-    [activities, onMoveFlexibleTask, resolveDropTarget],
+    [activities, onDragActiveChange, onMoveFlexibleTask, resolveDropTarget],
   );
 
   const handleDragCancel = useCallback(() => {
     setActiveTaskId(null);
     setOverDate(null);
-  }, []);
+    onDragActiveChange?.(false);
+  }, [onDragActiveChange]);
 
   const announcements = useMemo<Announcements>(() => {
     const getTaskTitle = (id: string) =>

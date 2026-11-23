@@ -1,7 +1,7 @@
 # DailyFlow — Project Specification & Architecture
 
-> **Status:** Milestone 5 — Supabase Integration & Cloud Persistence (Ready for Review)  
-> **Product Type:** Flexible, date-based daily planning calendar (Desktop-first, mobile-responsive, future PWA)
+> **Status:** Milestone 6 — Public Website, Auth Pages, Keyboard Navigation, Theme Persistence & PWA (Ready for Review)  
+> **Product Type:** Flexible, date-based daily planning calendar (Desktop-first, mobile-responsive, installable PWA)
 
 ---
 
@@ -146,8 +146,8 @@ dailyflow/
 | **M2 — Calendar Shell & Navigation** *(Approved + Navigation Enhanced)* | Core layout and date engine | Full-width desktop shell with distinct sidebar mini-calendar, dynamic 3/5/7-day multi-column grid (5-day default), current date highlight, four-button header navigation (`<<`, `<`, `Today`, `>`, `>>`), cross-month/year/leap-year transitions, dedicated mobile layout with compact date strip, vertical day stack, and monthly calendar sheet. |
 | **M3 — Activities & Manual Review** *(Approved)* | Local CRUD and manual rollover workflow | Scheduled Events & Flexible Tasks with distinct behavior, universal Add/Edit/Delete modal with validation & delete confirmation, 6 categories (`Study`, `Work`, `Health`, `Personal`, `Errands`, `Other`), priorities (`Low`, `Medium`, `High`), separate completion stats, activity notes & daily notes, manual unfinished-task rollover review (`Move to Tomorrow`, `Custom Date`, `Keep on Original Date`, `Discard`), LocalStorage repository adapter behind `ActivityRepository`. |
 | **M4 — Drag & Drop** *(Approved)* | Tactile flexible-task reordering & rescheduling | `@dnd-kit` drag-and-drop for flexible tasks across day columns and within the same day in 3/5/7-day views, atomic contiguous re-indexing via `dndLogic` + `ActivityRepository` + LocalStorage, lifted `DragOverlay` & drop-zone highlights, touch-friendly `TouchSensor` + `touch-none` grip handle, keyboard accessibility (`KeyboardSensor` + ARIA announcements), scheduled events remain non-draggable. |
-| **M5 — Supabase Integration** *(Current — Ready for Review)* | Cloud persistence, Auth, RLS, Realtime & Migration | Relational SQL schema (`supabase/migrations/001_initial_schema.sql`) with strict RLS across all 6 tables, email/password Auth (`useAuth`, `AuthScreen`) with protected routes & session persistence, `SupabaseActivityRepository` (preserving `LocalStorageActivityRepository` fallback), idempotent verified LocalStorage-to-Supabase migration (`MigrationModal`), Supabase Realtime + reconnect multi-device sync, offline/error recovery UI. |
-| **M6 — Theme Polish, PWA & Deploy** | Production readiness | Persisted light/dark theme toggle, `vite-plugin-pwa` manifest & service worker, keyboard shortcuts, Vercel deployment configuration. |
+| **M5 — Supabase Integration** *(Approved)* | Cloud persistence, Auth, RLS, Realtime & Migration | Relational SQL schema (`supabase/migrations/001_initial_schema.sql`, `002_grant_authenticated_permissions.sql`) with strict RLS across all 6 tables, email/password Auth, `SupabaseActivityRepository` (preserving `LocalStorageActivityRepository` fallback), idempotent verified LocalStorage-to-Supabase migration, Supabase Realtime + reconnect sync, offline/error recovery UI. |
+| **M6 — Public Site, Keyboard Nav, Theme Persistence & PWA** *(Current — Ready for Review)* | Public homepage, dedicated auth routes, desktop shortcuts, theme sync & installable PWA | Public landing page at `/` with live calendar preview, dedicated `/login`, `/signup`, `/forgot-password` pages & protected `/app` route, desktop keyboard navigation (`←`/`→`, `Shift + ←`/`→`), anti-flash persisted Light/Dark/System themes synced to Supabase profiles, installable `vite-plugin-pwa` manifest + custom 192/512 PNG icons + safe SW update prompt + NetworkOnly Supabase security policy, Vercel SPA rewrites (`vercel.json`). |
 
 ---
 
@@ -226,3 +226,31 @@ dailyflow/
 - **Safe LocalStorage Migration (`src/features/migration/localMigrationService.ts`, `MigrationModal.tsx`)**:
   - Detects existing `dailyflow:v1:activities` and `dailyflow:v1:daily_notes` after login.
   - Requires explicit user confirmation, uses `client_local_id` unique indexes to guarantee zero duplicates even if interrupted/retried, merges conflicting daily notes without overwriting cloud notes, preserves rollover history, and clears LocalStorage ONLY after cloud read-back verification confirms 100% of records exist.
+
+
+---
+
+## 10. M6 Public Website, Auth Routing, Keyboard Navigation, Theme Persistence & PWA
+
+### Routing & Vercel Configuration (`src/App.tsx`, `vercel.json`)
+- `/` — Public homepage (`HomePage.tsx`) accessible without authentication, featuring `"Plan your days. Not every minute."`, an interactive `CalendarHeroPreview`, all 7 implemented features, How DailyFlow Works, desktop/mobile showcase, and footer.
+- `/login`, `/signup`, `/forgot-password` — Dedicated authentication pages (`LoginPage.tsx`, `SignupPage.tsx`, `ForgotPasswordPage.tsx`) built on existing Supabase Auth with show/hide passwords, session persistence toggle, email confirmation handling, and password recovery callback flow.
+- `/app` — Protected calendar workspace; unauthenticated visitors redirect to `/login`; authenticated visitors on `/login` or `/signup` redirect to `/app`.
+- `vercel.json` — SPA rewrites to `/index.html` while keeping `/manifest.webmanifest`, `/sw.js`, `/workbox-*.js`, `/icons/*`, and `/assets/*` served directly.
+- **Supabase Redirect URLs (Production Deployment)**: Add `https://<your-vercel-domain>/login`, `https://<your-vercel-domain>/forgot-password`, and `https://<your-vercel-domain>/app` under **Supabase Dashboard -> Authentication -> URL Configuration -> Redirect URLs**.
+
+### Desktop Keyboard Navigation (`src/features/calendar/useCalendarKeyboardNav.ts`)
+- `←` / `→` moves the starting date backward/forward by `1` day.
+- `Shift + ←` / `Shift + →` jumps backward/forward by the full selected window (`3`, `5`, or `7` days).
+- Active only on desktop (`>= 1024px`) when no modal/dialog or drag-and-drop operation is active, and strictly ignores `INPUT`, `TEXTAREA`, `SELECT`, `contenteditable`, combobox/menu/dialog targets, drag handles, and browser modifier chords (`Ctrl`/`Cmd`/`Alt`).
+
+### Theme Persistence (`index.html`, `src/features/theme/useTheme.ts`)
+- Supports `Light`, `Dark`, and `System` (`prefers-color-scheme`) preferences stored in `dailyflow:v1:theme`.
+- Synchronous inline `<head>` script in `index.html` applies `data-theme` and `<meta name="theme-color">` before first paint to prevent theme flash on load.
+- Authenticated users synchronize `light` / `dark` preference to `profiles.preferred_theme` in Supabase.
+
+### Progressive Web App (`vite.config.ts`, `public/icons/*`, `src/features/pwa/*`)
+- Manifest: `name: "DailyFlow"`, `display: "standalone"`, `start_url: "/app"`, `theme_color: "#3653d4"`, `background_color: "#efece6"`, custom PNG icons (`192x192`, `512x512`, `512x512` maskable) + `favicon.svg`.
+- Service Worker (`vite-plugin-pwa`, `registerType: 'prompt'`): precaches static app shell assets for offline app-shell launch and shows a safe **Update Now** prompt when a new version is ready (`PwaPrompts.tsx`).
+- **Security Policy**: All `https://*.supabase.co/*` requests use `NetworkOnly` so authenticated Supabase responses and private user data are never cached in the service worker. Offline mode transparently reports that cloud writes require reconnection.
+- **Installing DailyFlow**: Click **Install DailyFlow** when prompted (or use the browser address bar install icon on Chrome/Edge desktop or **Add to Home Screen** on Android Chrome).

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   CalendarDays,
@@ -13,31 +14,42 @@ import { ActivityModal } from '@/features/activities/ActivityModal';
 import { DailyNoteModal } from '@/features/activities/DailyNoteModal';
 import { RolloverReviewModal } from '@/features/activities/RolloverReviewModal';
 import { useActivities } from '@/features/activities/useActivities';
-import { AuthScreen } from '@/features/auth/AuthScreen';
+import { ForgotPasswordPage } from '@/features/auth/ForgotPasswordPage';
+import { LoginPage } from '@/features/auth/LoginPage';
+import { SignupPage } from '@/features/auth/SignupPage';
 import { useAuth } from '@/features/auth/useAuth';
 import { CalendarGrid } from '@/features/calendar/CalendarGrid';
 import { CalendarHeader } from '@/features/calendar/CalendarHeader';
 import { toISODate } from '@/features/calendar/dateUtils';
+import { useCalendarKeyboardNav } from '@/features/calendar/useCalendarKeyboardNav';
 import { useCalendarState } from '@/features/calendar/useCalendarState';
+import { HomePage } from '@/features/marketing/HomePage';
 import { MigrationModal } from '@/features/migration/MigrationModal';
 import {
   inspectLocalData,
   migrateLocalDataToCloud,
   type LocalDataSummary,
 } from '@/features/migration/localMigrationService';
+import { PwaPrompts } from '@/features/pwa/PwaPrompts';
+import { usePwa } from '@/features/pwa/usePwa';
 import { MobileCalendarSheet } from '@/features/sidebar/MobileCalendarSheet';
 import { Sidebar } from '@/features/sidebar/Sidebar';
+import { useTheme } from '@/features/theme/useTheme';
 import { supabase } from '@/lib/supabaseClient';
 import { createActivityRepository } from '@/services';
 import type { Activity, ISODateString } from '@/types/activity';
-import type { ThemeMode } from '@/types/calendar';
+import type { ThemeMode, ThemePreference } from '@/types/calendar';
 
 interface WorkspaceProps {
   userId: string | null;
   userEmail: string | null;
   isCloudMode: boolean;
   theme: ThemeMode;
+  themePreference: ThemePreference;
   onToggleTheme: () => void;
+  onSetThemePreference: (pref: ThemePreference) => void;
+  canInstallPwa: boolean;
+  onInstallPwa: () => void;
   onSignOut?: () => void;
 }
 
@@ -46,11 +58,16 @@ function CalendarWorkspace({
   userEmail,
   isCloudMode,
   theme,
+  themePreference,
   onToggleTheme,
+  onSetThemePreference,
+  canInstallPwa,
+  onInstallPwa,
   onSignOut,
 }: WorkspaceProps) {
   const [mobileCalendarOpen, setMobileCalendarOpen] = useState(false);
   const [activeMobileIso, setActiveMobileIso] = useState<string | undefined>(undefined);
+  const [isDragActive, setIsDragActive] = useState(false);
 
   const calendar = useCalendarState(5);
   const todayIso = toISODate(calendar.today);
@@ -71,18 +88,36 @@ function CalendarWorkspace({
 
   // LocalStorage -> Supabase migration detection
   const [localData, setLocalData] = useState<LocalDataSummary>(() =>
-    isCloudMode ? inspectLocalData() : {
-      activities: [],
-      dailyNotes: {},
-      scheduledCount: 0,
-      flexibleCount: 0,
-      notesCount: 0,
-      totalCount: 0,
-      hasData: false,
-    },
+    isCloudMode
+      ? inspectLocalData()
+      : {
+          activities: [],
+          dailyNotes: {},
+          scheduledCount: 0,
+          flexibleCount: 0,
+          notesCount: 0,
+          totalCount: 0,
+          hasData: false,
+        },
   );
   const [migrationBannerDismissed, setMigrationBannerDismissed] = useState(false);
   const [migrationModalOpen, setMigrationModalOpen] = useState(false);
+
+  // Desktop keyboard navigation (disabled while any modal or DnD drag is active)
+  const anyOverlayOpen =
+    activityModalOpen ||
+    rolloverModalOpen ||
+    Boolean(dailyNoteDate) ||
+    migrationModalOpen ||
+    mobileCalendarOpen;
+
+  useCalendarKeyboardNav({
+    disabled: anyOverlayOpen || isDragActive,
+    onPreviousDay: calendar.goToPreviousDay,
+    onNextDay: calendar.goToNextDay,
+    onPreviousRange: calendar.goToPreviousRange,
+    onNextRange: calendar.goToNextRange,
+  });
 
   const handleOpenCreateModal = (date?: ISODateString) => {
     setEditingActivity(null);
@@ -122,6 +157,10 @@ function CalendarWorkspace({
         userEmail={userEmail}
         isCloudMode={isCloudMode}
         isOnline={activitiesState.isOnline}
+        themePreference={themePreference}
+        onSetThemePreference={onSetThemePreference}
+        canInstallPwa={canInstallPwa}
+        onInstallPwa={onInstallPwa}
         onSignOut={onSignOut}
       />
 
@@ -155,8 +194,9 @@ function CalendarWorkspace({
                   <AlertCircle className="h-4 w-4 shrink-0" />
                 )}
                 <span>
-                  {activitiesState.syncError ??
-                    'You are currently offline. Changes cannot be synced until you reconnect.'}
+                  {!activitiesState.isOnline
+                    ? 'You are offline — app shell loaded. Reconnect to sync changes with the cloud.'
+                    : activitiesState.syncError}
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
@@ -268,6 +308,7 @@ function CalendarWorkspace({
               onMoveFlexibleTask={activitiesState.moveFlexibleTask}
               onAddForDate={(iso) => handleOpenCreateModal(iso)}
               onOpenDailyNote={(iso) => setDailyNoteDate(iso)}
+              onDragActiveChange={setIsDragActive}
             />
           )}
         </main>
@@ -317,47 +358,107 @@ function CalendarWorkspace({
   );
 }
 
-export function App() {
-  const [theme, setTheme] = useState<ThemeMode>('light');
-  const auth = useAuth();
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
-
-  const toggleTheme = () => setTheme((prev) => (prev === 'light' ? 'dark' : 'light'));
-
-  // Loading state while checking active Supabase session
-  if (auth.isAuthEnabled && auth.isLoading) {
-    return (
-      <div className="flex min-h-screen w-full flex-col items-center justify-center bg-canvas text-ink-primary gap-3">
-        <div className="flex h-11 w-11 items-center justify-center rounded-[var(--df-radius-md)] bg-accent text-ink-inverse shadow-[var(--df-shadow-sm)]">
-          <CalendarDays className="h-5 w-5" />
-        </div>
-        <div className="flex items-center gap-2 text-sm font-medium text-ink-secondary">
-          <Loader2 className="h-4 w-4 animate-spin text-accent" />
-          <span>Loading DailyFlow...</span>
-        </div>
+function FullScreenLoading() {
+  return (
+    <div className="flex min-h-screen w-full flex-col items-center justify-center bg-canvas text-ink-primary gap-3">
+      <div className="flex h-11 w-11 items-center justify-center rounded-[var(--df-radius-md)] bg-accent text-ink-inverse shadow-[var(--df-shadow-sm)]">
+        <CalendarDays className="h-5 w-5" />
       </div>
-    );
-  }
+      <div className="flex items-center gap-2 text-sm font-medium text-ink-secondary">
+        <Loader2 className="h-4 w-4 animate-spin text-accent" />
+        <span>Loading DailyFlow...</span>
+      </div>
+    </div>
+  );
+}
 
-  // Protected application gate: require sign-in when Supabase is configured
-  if (auth.isAuthEnabled && !auth.user) {
-    return <AuthScreen auth={auth} theme={theme} onToggleTheme={toggleTheme} />;
-  }
+export function App() {
+  const navigate = useNavigate();
+  const auth = useAuth();
+  const themeState = useTheme(auth.user?.id ?? null);
+  const pwa = usePwa();
+
+  const handleSignOut = async () => {
+    await auth.signOut();
+    navigate('/login', { replace: true });
+  };
 
   const isCloudMode = Boolean(auth.isAuthEnabled && auth.user);
 
+  const renderProtectedApp = () => {
+    if (auth.isAuthEnabled && auth.isLoading) {
+      return <FullScreenLoading />;
+    }
+    if (auth.isAuthEnabled && !auth.user) {
+      return <Navigate to="/login" replace />;
+    }
+    return (
+      <CalendarWorkspace
+        key={auth.user?.id ?? 'local'}
+        userId={auth.user?.id ?? null}
+        userEmail={auth.user?.email ?? null}
+        isCloudMode={isCloudMode}
+        theme={themeState.resolvedTheme}
+        themePreference={themeState.preference}
+        onToggleTheme={themeState.toggleTheme}
+        onSetThemePreference={themeState.setPreference}
+        canInstallPwa={pwa.canInstall}
+        onInstallPwa={() => void pwa.promptInstall()}
+        onSignOut={isCloudMode ? () => void handleSignOut() : undefined}
+      />
+    );
+  };
+
   return (
-    <CalendarWorkspace
-      key={auth.user?.id ?? 'local'}
-      userId={auth.user?.id ?? null}
-      userEmail={auth.user?.email ?? null}
-      isCloudMode={isCloudMode}
-      theme={theme}
-      onToggleTheme={toggleTheme}
-      onSignOut={isCloudMode ? () => void auth.signOut() : undefined}
-    />
+    <>
+      <Routes>
+        <Route
+          path="/"
+          element={
+            <HomePage
+              isAuthenticated={Boolean(auth.user)}
+              theme={themeState.resolvedTheme}
+              themePreference={themeState.preference}
+              onToggleTheme={themeState.toggleTheme}
+              onSetThemePreference={themeState.setPreference}
+            />
+          }
+        />
+        <Route
+          path="/login"
+          element={
+            <LoginPage
+              auth={auth}
+              theme={themeState.resolvedTheme}
+              onToggleTheme={themeState.toggleTheme}
+            />
+          }
+        />
+        <Route
+          path="/signup"
+          element={
+            <SignupPage
+              auth={auth}
+              theme={themeState.resolvedTheme}
+              onToggleTheme={themeState.toggleTheme}
+            />
+          }
+        />
+        <Route
+          path="/forgot-password"
+          element={
+            <ForgotPasswordPage
+              auth={auth}
+              theme={themeState.resolvedTheme}
+              onToggleTheme={themeState.toggleTheme}
+            />
+          }
+        />
+        <Route path="/app" element={renderProtectedApp()} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+
+      <PwaPrompts pwa={pwa} />
+    </>
   );
 }
