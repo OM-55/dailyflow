@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Badge, Button, Card } from '@/components/ui';
 import type { CalendarNavigationState } from '@/features/calendar/useCalendarState';
+import type { ISODateString } from '@/types/activity';
 import type { Category } from '@/types/category';
 import type { ThemePreference } from '@/types/calendar';
 import { MiniCalendar } from './MiniCalendar';
@@ -20,6 +21,7 @@ import { MiniCalendar } from './MiniCalendar';
 export interface SidebarProps {
   calendar: CalendarNavigationState;
   categories: readonly Category[];
+  scheduledDates?: ReadonlySet<ISODateString>;
   userEmail?: string | null;
   isCloudMode?: boolean;
   isOnline?: boolean;
@@ -33,6 +35,7 @@ export interface SidebarProps {
 export function Sidebar({
   calendar,
   categories,
+  scheduledDates,
   userEmail,
   isCloudMode = false,
   isOnline = true,
@@ -75,6 +78,7 @@ export function Sidebar({
               today={calendar.today}
               selectedStartDate={calendar.startDate}
               rangeEndDate={calendar.endDate}
+              scheduledDates={scheduledDates}
               onSelectDate={calendar.selectDate}
               onPreviousMonth={calendar.goToPreviousMonth}
               onNextMonth={calendar.goToNextMonth}

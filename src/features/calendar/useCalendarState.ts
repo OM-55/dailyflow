@@ -39,7 +39,7 @@ export interface CalendarNavigationState {
 }
 
 export function useCalendarState(initialRange: DayRange = 5): CalendarNavigationState {
-  const [today] = useState<Date>(() => startOfDay(new Date()));
+  const [today, setToday] = useState<Date>(() => startOfDay(new Date()));
   const [startDate, setStartDate] = useState<Date>(() => startOfDay(new Date()));
   const [dayRange, setDayRangeState] = useState<DayRange>(initialRange);
   const [miniCalendarMonth, setMiniCalendarMonth] = useState<Date>(() =>
@@ -109,6 +109,7 @@ export function useCalendarState(initialRange: DayRange = 5): CalendarNavigation
 
   const goToToday = useCallback(() => {
     const currentToday = startOfDay(new Date());
+    setToday(currentToday);
     setStartDate(currentToday);
     setMiniCalendarMonth(startOfMonth(currentToday));
   }, []);

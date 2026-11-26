@@ -161,6 +161,7 @@ export async function migrateLocalDataToCloud(
       client_local_id: item.id,
       title: item.title.trim(),
       date: item.date,
+      end_date: item.endDate ?? item.date,
       start_time: item.startTime,
       end_time: item.endTime,
       category_slug: item.category,

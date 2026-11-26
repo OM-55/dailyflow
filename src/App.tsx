@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { startOfDay } from 'date-fns';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -23,6 +24,7 @@ import { CalendarHeader } from '@/features/calendar/CalendarHeader';
 import { toISODate } from '@/features/calendar/dateUtils';
 import { useCalendarKeyboardNav } from '@/features/calendar/useCalendarKeyboardNav';
 import { useCalendarState } from '@/features/calendar/useCalendarState';
+import { useMobileActiveDay } from '@/features/calendar/useMobileActiveDay';
 import { SettingsPage } from '@/features/categories/SettingsPage';
 import { useCategories, type CategoriesState } from '@/features/categories/useCategories';
 import { HomePage } from '@/features/marketing/HomePage';
@@ -70,13 +72,16 @@ function CalendarWorkspace({
   onSignOut,
 }: WorkspaceProps) {
   const [mobileCalendarOpen, setMobileCalendarOpen] = useState(false);
-  const [activeMobileIso, setActiveMobileIso] = useState<string | undefined>(undefined);
   const [isDragActive, setIsDragActive] = useState(false);
 
   const calendar = useCalendarState(5);
   const todayIso = toISODate(calendar.today);
   const windowStartIso = toISODate(calendar.startDate);
   const windowEndIso = toISODate(calendar.endDate);
+  const visibleIsos = useMemo(
+    () => calendar.visibleDates.map((d) => toISODate(d)),
+    [calendar.visibleDates],
+  );
 
   const repository = useMemo(() => createActivityRepository(userId), [userId]);
   const activitiesState = useActivities(
@@ -85,6 +90,22 @@ function CalendarWorkspace({
     windowEndIso,
     repository,
   );
+
+  // Dates that contain at least one Scheduled Event (flexible tasks intentionally excluded)
+  const scheduledDates = useMemo(() => {
+    const dates = new Set<ISODateString>();
+    for (const activity of activitiesState.activities) {
+      if (activity.kind === 'scheduled') {
+        dates.add(activity.date);
+      }
+    }
+    return dates;
+  }, [activitiesState.activities]);
+
+  const { activeMobileIso, scrollToDay } = useMobileActiveDay({
+    visibleIsos,
+    disabled: activitiesState.isLoading,
+  });
 
   // Activity create / edit modal state
   const [activityModalOpen, setActivityModalOpen] = useState(false);
@@ -142,11 +163,27 @@ function CalendarWorkspace({
     setActivityModalOpen(true);
   };
 
-  const handleSelectMobileDayCard = (isoDate: string) => {
-    setActiveMobileIso(isoDate);
-    const el = document.getElementById(`day-${isoDate}`);
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
+  const handleSelectMobileDayCard = useCallback(
+    (isoDate: string) => {
+      scrollToDay(isoDate, 'smooth');
+    },
+    [scrollToDay],
+  );
+
+  const handleGoToToday = useCallback(() => {
+    const realTodayIso = toISODate(startOfDay(new Date()));
+    calendar.goToToday();
+    scrollToDay(realTodayIso, 'smooth');
+  }, [calendar, scrollToDay]);
+
+  const handleSelectDateFromSheet = useCallback(
+    (date: Date) => {
+      const targetIso = toISODate(date);
+      calendar.selectDate(date);
+      scrollToDay(targetIso, 'smooth');
+    },
+    [calendar, scrollToDay],
+  );
 
   const handleConfirmMigration = async () => {
     if (!supabase || !userId) {
@@ -173,6 +210,7 @@ function CalendarWorkspace({
       <Sidebar
         calendar={calendar}
         categories={categoriesState.categories}
+        scheduledDates={scheduledDates}
         userEmail={userEmail}
         isCloudMode={isCloudMode}
         isOnline={activitiesState.isOnline}
@@ -189,6 +227,8 @@ function CalendarWorkspace({
           calendar={calendar}
           theme={theme}
           pendingRolloverCount={pendingCount}
+          scheduledDates={scheduledDates}
+          onGoToToday={handleGoToToday}
           onToggleTheme={onToggleTheme}
           onAddActivity={() => handleOpenCreateModal()}
           onOpenRolloverReview={() => setRolloverModalOpen(true)}
@@ -339,6 +379,9 @@ function CalendarWorkspace({
         open={mobileCalendarOpen}
         onClose={() => setMobileCalendarOpen(false)}
         calendar={calendar}
+        scheduledDates={scheduledDates}
+        onGoToToday={handleGoToToday}
+        onSelectDate={handleSelectDateFromSheet}
       />
 
       <ActivityModal

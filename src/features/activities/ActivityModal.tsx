@@ -1,16 +1,26 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getDay, parseISO } from 'date-fns';
 import {
   Ban,
   CalendarClock,
   CheckCircle2,
+  Moon,
   Repeat,
   SkipForward,
   Trash2,
   X,
 } from 'lucide-react';
 import { Button, Card, SegmentedControl } from '@/components/ui';
-import { getColorPalette } from '@/lib/categories';
+import {
+  DEFAULT_SCHEDULED_DURATION_MINUTES,
+  addDaysISO,
+  addMinutesToTime,
+  computeEventDurationMinutes,
+  formatScheduledTimeRange,
+  isOvernightScheduledEvent,
+  timeToMinutes,
+} from '@/features/calendar/timeUtils';
+import { formatDuration, getColorPalette } from '@/lib/categories';
 import { cn } from '@/lib/cn';
 import { PRIORITY_LIST } from '@/lib/priorities';
 import type {
@@ -125,8 +135,15 @@ export function ActivityModal({
   // Scheduled Event fields
   const [startTime, setStartTime] = useState('09:00');
   const [endTime, setEndTime] = useState('10:00');
+  const [trackedDurationMin, setTrackedDurationMin] = useState(
+    DEFAULT_SCHEDULED_DURATION_MINUTES,
+  );
+  const [nextDayStatus, setNextDayStatus] = useState<
+    'same_day' | 'pending_confirm' | 'confirmed_next_day'
+  >('same_day');
   const [location, setLocation] = useState('');
   const [reminderMinutes, setReminderMinutes] = useState('');
+  const endTimeInputRef = useRef<HTMLInputElement | null>(null);
 
   // Flexible Task fields
   const [durationMinutes, setDurationMinutes] = useState('');
@@ -164,8 +181,17 @@ export function ActivityModal({
       setCompleted(editingActivity.completed);
 
       if (editingActivity.kind === 'scheduled') {
+        const overnight = isOvernightScheduledEvent(editingActivity);
         setStartTime(editingActivity.startTime);
         setEndTime(editingActivity.endTime);
+        setNextDayStatus(overnight ? 'confirmed_next_day' : 'same_day');
+        setTrackedDurationMin(
+          computeEventDurationMinutes(
+            editingActivity.startTime,
+            editingActivity.endTime,
+            overnight,
+          ),
+        );
         setLocation(editingActivity.location ?? '');
         setReminderMinutes(
           editingActivity.reminderMinutes !== undefined
@@ -191,6 +217,8 @@ export function ActivityModal({
         setReminderTime(editingActivity.reminderTime ?? '');
         setStartTime('09:00');
         setEndTime('10:00');
+        setTrackedDurationMin(DEFAULT_SCHEDULED_DURATION_MINUTES);
+        setNextDayStatus('same_day');
         setLocation('');
         setReminderMinutes('');
 
@@ -215,6 +243,8 @@ export function ActivityModal({
       setCompleted(false);
       setStartTime('09:00');
       setEndTime('10:00');
+      setTrackedDurationMin(DEFAULT_SCHEDULED_DURATION_MINUTES);
+      setNextDayStatus('same_day');
       setLocation('');
       setReminderMinutes('');
       setDurationMinutes('');
@@ -264,6 +294,61 @@ export function ActivityModal({
     setError(null);
   };
 
+  const handleStartTimeChange = (nextStart: string) => {
+    setStartTime(nextStart);
+    setError(null);
+
+    if (!nextStart) return;
+
+    const adjusted = addMinutesToTime(nextStart, trackedDurationMin);
+    if (!adjusted) return;
+
+    setEndTime(adjusted.endTime);
+    if (adjusted.crossesMidnight || adjusted.endTime <= nextStart) {
+      setNextDayStatus((prev) =>
+        prev === 'confirmed_next_day' ? 'confirmed_next_day' : 'pending_confirm',
+      );
+    } else {
+      setNextDayStatus('same_day');
+    }
+  };
+
+  const handleEndTimeChange = (nextEnd: string) => {
+    setEndTime(nextEnd);
+    setError(null);
+
+    if (!nextEnd || !startTime) return;
+
+    const startMin = timeToMinutes(startTime);
+    const endMin = timeToMinutes(nextEnd);
+    if (startMin === null || endMin === null) return;
+
+    if (endMin > startMin) {
+      setNextDayStatus('same_day');
+      setTrackedDurationMin(endMin - startMin);
+    } else {
+      setNextDayStatus((prev) => {
+        if (prev === 'confirmed_next_day') {
+          setTrackedDurationMin(computeEventDurationMinutes(startTime, nextEnd, true));
+          return 'confirmed_next_day';
+        }
+        return 'pending_confirm';
+      });
+    }
+  };
+
+  const handleConfirmNextDay = () => {
+    setNextDayStatus('confirmed_next_day');
+    setTrackedDurationMin(computeEventDurationMinutes(startTime, endTime, true));
+    setError(null);
+  };
+
+  const handleDeclineNextDay = () => {
+    setNextDayStatus('pending_confirm');
+    setError('Please choose an end time after the start time, or confirm next day.');
+    endTimeInputRef.current?.focus();
+  };
+
   const validate = (): string | null => {
     if (!title.trim()) return 'Please enter a title.';
     if (!date) return 'Please choose a date.';
@@ -272,8 +357,9 @@ export function ActivityModal({
       if (!startTime || !endTime) {
         return 'Scheduled events require both start and end times.';
       }
-      if (endTime <= startTime) {
-        return 'End time must be after start time.';
+      if (endTime <= startTime && nextDayStatus !== 'confirmed_next_day') {
+        setNextDayStatus('pending_confirm');
+        return 'Confirm whether this event ends the next day or update the end time.';
       }
     } else {
       if (durationMinutes.trim()) {
@@ -319,9 +405,12 @@ export function ActivityModal({
 
       if (editingActivity) {
         if (editingActivity.kind === 'scheduled') {
+          const isOvernight = endTime <= startTime && nextDayStatus === 'confirmed_next_day';
+          const resolvedEndDate = isOvernight ? addDaysISO(date, 1) : date;
           await onUpdate(editingActivity.id, {
             title: title.trim(),
             date,
+            endDate: resolvedEndDate,
             startTime,
             endTime,
             category,
@@ -367,10 +456,13 @@ export function ActivityModal({
           });
         }
       } else if (kind === 'scheduled') {
+        const isOvernight = endTime <= startTime && nextDayStatus === 'confirmed_next_day';
+        const resolvedEndDate = isOvernight ? addDaysISO(date, 1) : date;
         await onCreate({
           kind: 'scheduled',
           title: title.trim(),
           date,
+          endDate: resolvedEndDate,
           startTime,
           endTime,
           category,
@@ -648,7 +740,7 @@ export function ActivityModal({
                       id="activity-start-time"
                       type="time"
                       value={startTime}
-                      onChange={(e) => setStartTime(e.target.value)}
+                      onChange={(e) => handleStartTimeChange(e.target.value)}
                       className={cn(inputBase, 'tabular-nums px-2')}
                       required
                     />
@@ -661,10 +753,11 @@ export function ActivityModal({
                       End <span className="text-danger">*</span>
                     </label>
                     <input
+                      ref={endTimeInputRef}
                       id="activity-end-time"
                       type="time"
                       value={endTime}
-                      onChange={(e) => setEndTime(e.target.value)}
+                      onChange={(e) => handleEndTimeChange(e.target.value)}
                       className={cn(inputBase, 'tabular-nums px-2')}
                       required
                     />
@@ -692,6 +785,91 @@ export function ActivityModal({
                 </div>
               )}
             </div>
+
+            {/* Overnight Scheduled Event Confirmation / Summary */}
+            {kind === 'scheduled' && startTime && endTime && endTime <= startTime && date && (
+              nextDayStatus === 'confirmed_next_day' ? (
+                <div
+                  data-testid="overnight-confirmed-banner"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--df-radius-sm)] border border-border-today bg-accent-soft/60 px-3 py-2 text-xs"
+                >
+                  <div className="flex items-center gap-2 text-accent-text font-medium">
+                    <Moon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="tabular-nums">
+                      {formatScheduledTimeRange(
+                        date,
+                        startTime,
+                        endTime,
+                        addDaysISO(date, 1),
+                      )}
+                      {(() => {
+                        const dur = formatDuration(
+                          computeEventDurationMinutes(startTime, endTime, true),
+                        );
+                        return dur ? ` · ${dur}` : '';
+                      })()}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDeclineNextDay}
+                    className="text-[11px] font-semibold text-ink-secondary underline-offset-2 hover:text-ink-primary hover:underline cursor-pointer"
+                  >
+                    Change time
+                  </button>
+                </div>
+              ) : (
+                <div
+                  data-testid="overnight-confirm-prompt"
+                  role="region"
+                  aria-label="Confirm overnight event"
+                  className="rounded-[var(--df-radius-sm)] border border-warning-border bg-warning-soft px-3.5 py-3 space-y-2.5"
+                >
+                  <div className="flex items-start gap-2">
+                    <Moon className="h-4 w-4 shrink-0 text-warning mt-0.5" />
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-semibold text-ink-primary">
+                        Does this event end the next day?
+                      </p>
+                      <p className="text-[11px] text-ink-secondary tabular-nums">
+                        {formatScheduledTimeRange(
+                          date,
+                          startTime,
+                          endTime,
+                          addDaysISO(date, 1),
+                        )}
+                        {(() => {
+                          const dur = formatDuration(
+                            computeEventDurationMinutes(startTime, endTime, true),
+                          );
+                          return dur ? ` (${dur})` : '';
+                        })()}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      data-testid="overnight-confirm-yes"
+                      onClick={handleConfirmNextDay}
+                    >
+                      Yes, next day
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      data-testid="overnight-confirm-no"
+                      onClick={handleDeclineNextDay}
+                    >
+                      No, change the time
+                    </Button>
+                  </div>
+                </div>
+              )
+            )}
 
             {/* Flexible Duration Presets */}
             {kind === 'flexible' && (

@@ -83,6 +83,8 @@ export interface ScheduledEvent extends BaseActivity {
   kind: 'scheduled';
   startTime: TimeString;
   endTime: TimeString;
+  /** Optional explicit end date (YYYY-MM-DD) for overnight events; defaults to `date`. */
+  endDate?: ISODateString;
   location?: string;
   reminderMinutes?: number;
 }
@@ -123,6 +125,7 @@ export interface CreateScheduledEventInput {
   date: ISODateString;
   startTime: TimeString;
   endTime: TimeString;
+  endDate?: ISODateString;
   category: CategoryId;
   location?: string;
   description?: string;
@@ -152,6 +155,7 @@ export interface UpdateScheduledEventInput {
   date?: ISODateString;
   startTime?: TimeString;
   endTime?: TimeString;
+  endDate?: ISODateString;
   category?: CategoryId;
   location?: string;
   description?: string;

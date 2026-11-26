@@ -7,6 +7,7 @@ import {
   isDateInVisibleRange,
   toISODate,
 } from '@/features/calendar/dateUtils';
+import type { ISODateString } from '@/types/activity';
 
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'] as const;
 
@@ -15,6 +16,7 @@ export interface MiniCalendarProps {
   today: Date;
   selectedStartDate: Date;
   rangeEndDate: Date;
+  scheduledDates?: ReadonlySet<ISODateString>;
   onSelectDate: (date: Date) => void;
   onPreviousMonth: () => void;
   onNextMonth: () => void;
@@ -25,6 +27,7 @@ export function MiniCalendar({
   today,
   selectedStartDate,
   rangeEndDate,
+  scheduledDates,
   onSelectDate,
   onPreviousMonth,
   onNextMonth,
@@ -77,22 +80,29 @@ export function MiniCalendar({
           const isTodayDate = isSameDay(date, today);
           const isSelectedStart = isSameDay(date, selectedStartDate);
           const inRange = isDateInVisibleRange(date, selectedStartDate, rangeEndDate);
+          const hasScheduledEvent = Boolean(scheduledDates?.has(iso));
 
           return (
             <button
               key={iso}
               type="button"
+              data-mini-date={iso}
+              data-has-scheduled={hasScheduledEvent ? 'true' : 'false'}
               onClick={() => onSelectDate(date)}
-              aria-label={format(date, 'EEEE, MMMM d, yyyy')}
+              aria-label={
+                hasScheduledEvent
+                  ? `${format(date, 'EEEE, MMMM d, yyyy')} — has scheduled events`
+                  : format(date, 'EEEE, MMMM d, yyyy')
+              }
               aria-pressed={isSelectedStart}
               aria-current={isTodayDate ? 'date' : undefined}
               className={cn(
-                'relative flex h-8 w-full items-center justify-center rounded-[var(--df-radius-sm)] text-xs tabular-nums transition-all duration-150 cursor-pointer',
+                'relative flex h-9 w-full flex-col items-center justify-center rounded-[var(--df-radius-sm)] text-xs tabular-nums transition-all duration-150 cursor-pointer',
                 'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent',
                 isSelectedStart
                   ? 'bg-accent text-ink-inverse font-semibold shadow-[var(--df-shadow-xs)]'
                   : isTodayDate
-                    ? 'bg-accent-soft text-accent-text font-semibold ring-1 ring-inset ring-accent/50 hover:bg-accent-soft'
+                    ? 'bg-accent-soft text-accent-text font-semibold ring-1 ring-inset ring-accent/60 hover:bg-accent-soft'
                     : inRange
                       ? 'bg-accent-soft/65 text-accent-text font-medium hover:bg-accent-soft'
                       : inCurrentMonth
@@ -100,13 +110,19 @@ export function MiniCalendar({
                         : 'text-ink-muted/65 hover:bg-subtle hover:text-ink-secondary',
               )}
             >
-              <span>{format(date, 'd')}</span>
-              {isTodayDate && !isSelectedStart && (
-                <span
-                  aria-hidden="true"
-                  className="absolute bottom-1 h-1 w-1 rounded-full bg-accent"
-                />
-              )}
+              <span className="leading-none">{format(date, 'd')}</span>
+              <span className="mt-1 flex h-1.5 items-center justify-center">
+                {hasScheduledEvent && (
+                  <span
+                    data-testid="scheduled-event-dot"
+                    aria-hidden="true"
+                    className={cn(
+                      'h-1.5 w-1.5 rounded-full',
+                      isSelectedStart ? 'bg-amber-300' : 'bg-warning',
+                    )}
+                  />
+                )}
+              </span>
             </button>
           );
         })}

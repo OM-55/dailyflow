@@ -40,6 +40,7 @@ interface ScheduledEventRow {
   user_id: string;
   title: string;
   date: string;
+  end_date?: string | null;
   start_time: string;
   end_time: string;
   category_slug: CategoryId;
@@ -120,6 +121,7 @@ function mapScheduledRow(row: ScheduledEventRow): ScheduledEvent {
     kind: 'scheduled',
     title: row.title,
     date: row.date,
+    endDate: row.end_date ?? row.date,
     startTime: row.start_time,
     endTime: row.end_time,
     category: row.category_slug,
@@ -400,6 +402,7 @@ export class SupabaseActivityRepository implements ActivityRepository {
           user_id: this.userId,
           title: input.title.trim(),
           date: input.date,
+          end_date: input.endDate ?? input.date,
           start_time: input.startTime,
           end_time: input.endTime,
           category_slug: input.category,
@@ -511,6 +514,7 @@ export class SupabaseActivityRepository implements ActivityRepository {
       const payload: Record<string, unknown> = {};
       if (patch.title !== undefined) payload.title = patch.title.trim();
       if (patch.date !== undefined) payload.date = patch.date;
+      if (patch.endDate !== undefined) payload.end_date = patch.endDate;
       if (patch.startTime !== undefined) payload.start_time = patch.startTime;
       if (patch.endTime !== undefined) payload.end_time = patch.endTime;
       if (patch.category !== undefined) {

@@ -294,3 +294,24 @@ Before M7.1 and every subsequent schema change, DailyFlow enforces strict Free-p
 ### 3. Manual Rollover Fix (`rolloverLogic.ts`, `RolloverReviewModal.tsx`)
 - Renamed **Move to Tomorrow** -> **Move to Today** (`action = 'move_today'`), always moving any overdue flexible task directly to the actual current local `YYYY-MM-DD` date (`todayIso`), never `originalTaskDate + 1` or `today + 1`.
 - Preserves `move_tomorrow` in the DB check constraint so all existing historical `rollover_decisions` remain intact.
+
+
+---
+
+## 13. M7.15 Architecture — Mobile Calendar UX, Date Navigation & Smart Scheduling
+
+1. **Mobile Scheduled-Event Checkbox (`ActivityCards.tsx`):**
+   - Vertically centered on the right of `ScheduledEventItem` (`items-center`) with a `44 × 44 px` mobile touch target (`h-11 w-11`) and a larger balanced circular checkbox (`h-6 w-6` mobile, `lg:h-5 lg:w-5` desktop).
+2. **Automatic Mobile Active-Day Scroll-Spy (`useMobileActiveDay.ts`, `CalendarHeader.tsx`):**
+   - `IntersectionObserver` + `requestAnimationFrame`-throttled visible-area evaluation with 24px hysteresis tracks which `#day-YYYY-MM-DD` card is primary in the `< 1024px` mobile viewport and moves the solid blue active highlight across all 3-, 5-, and 7-day views cleanly while scrolling down or up.
+   - Programmatic smooth-scroll locks pause spy flicker on tap and clear immediately on manual `wheel`/`touchstart`.
+3. **Fixed `TODAY` Navigation (`App.tsx`, `useCalendarState.ts`, `CalendarHeader.tsx`, `MobileCalendarSheet.tsx`):**
+   - Always resolves the actual current local calendar date (`startOfDay(new Date())`), updates `today` + `startDate`, and smoothly scrolls back to `#day-<todayIso>` on mobile even when today is already inside the visible 3/5/7-day window.
+4. **Scheduled-Event Date Indicators (`App.tsx`, `CalendarHeader.tsx`, `MiniCalendar.tsx`):**
+   - Derives `scheduledDates` strictly from `kind === 'scheduled'` activities (excluding flexible tasks) and renders a single subtle amber dot underneath the date number in both the mobile date strip and desktop/mobile monthly `MiniCalendar`, coexisting cleanly with Today and active highlights.
+5. **Overnight Scheduled Events (`004_m7_15_overnight_scheduled_events.sql`, `timeUtils.ts`, `ActivityModal.tsx`, `ActivityCards.tsx`, repositories):**
+   - Minimal non-destructive incremental migration adds `end_date date` to `public.scheduled_events` (backfilled to `date`) and updates the check constraint to allow `end_date > date` while preserving `end_time > start_time` for same-day events and keeping all RLS policies untouched.
+   - When `endTime <= startTime`, the modal prompts `"Does this event end the next day?"` (`Yes, next day` / `No, change the time`), anchors the event to its start date with zero duplicate next-day rows, calculates overnight duration accurately, and renders `22:00 (26 Nov) – 01:00 (27 Nov)`.
+6. **Smart Automatic End-Time Adjustment (`timeUtils.ts`, `ActivityModal.tsx`):**
+   - Defaults to a 60-minute duration and shifts `endTime` whenever `startTime` changes, preserving exact minutes and midnight transitions.
+   - Remembers manually edited durations (e.g., 2h or 3h) so subsequent `startTime` edits maintain the user's chosen duration.

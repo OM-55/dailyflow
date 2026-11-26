@@ -2,18 +2,25 @@ import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { Button, Card } from '@/components/ui';
 import type { CalendarNavigationState } from '@/features/calendar/useCalendarState';
+import type { ISODateString } from '@/types/activity';
 import { MiniCalendar } from './MiniCalendar';
 
 export interface MobileCalendarSheetProps {
   open: boolean;
   onClose: () => void;
   calendar: CalendarNavigationState;
+  scheduledDates?: ReadonlySet<ISODateString>;
+  onGoToToday?: () => void;
+  onSelectDate?: (date: Date) => void;
 }
 
 export function MobileCalendarSheet({
   open,
   onClose,
   calendar,
+  scheduledDates,
+  onGoToToday,
+  onSelectDate,
 }: MobileCalendarSheetProps) {
   useEffect(() => {
     if (!open) return;
@@ -59,8 +66,13 @@ export function MobileCalendarSheet({
           today={calendar.today}
           selectedStartDate={calendar.startDate}
           rangeEndDate={calendar.endDate}
+          scheduledDates={scheduledDates}
           onSelectDate={(date) => {
-            calendar.selectDate(date);
+            if (onSelectDate) {
+              onSelectDate(date);
+            } else {
+              calendar.selectDate(date);
+            }
             onClose();
           }}
           onPreviousMonth={calendar.goToPreviousMonth}
@@ -72,7 +84,11 @@ export function MobileCalendarSheet({
             variant="secondary"
             size="sm"
             onClick={() => {
-              calendar.goToToday();
+              if (onGoToToday) {
+                onGoToToday();
+              } else {
+                calendar.goToToday();
+              }
               onClose();
             }}
           >

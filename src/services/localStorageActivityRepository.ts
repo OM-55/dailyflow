@@ -105,6 +105,7 @@ export class LocalStorageActivityRepository implements ActivityRepository {
         kind: 'scheduled',
         title: input.title.trim(),
         date: input.date,
+        endDate: input.endDate ?? input.date,
         startTime: input.startTime,
         endTime: input.endTime,
         category: input.category,
@@ -167,10 +168,12 @@ export class LocalStorageActivityRepository implements ActivityRepository {
     let updated: Activity;
 
     if (existing.kind === 'scheduled') {
+      const nextDate = patch.date ?? existing.date;
       updated = {
         ...existing,
         title: patch.title !== undefined ? patch.title.trim() : existing.title,
-        date: patch.date ?? existing.date,
+        date: nextDate,
+        endDate: patch.endDate ?? existing.endDate ?? nextDate,
         startTime: patch.startTime ?? existing.startTime,
         endTime: patch.endTime ?? existing.endTime,
         category: patch.category ?? existing.category,

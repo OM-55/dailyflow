@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Button, SegmentedControl } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import type { ISODateString } from '@/types/activity';
 import type { DayRange, ThemeMode } from '@/types/calendar';
 import { toISODate } from './dateUtils';
 import type { CalendarNavigationState } from './useCalendarState';
@@ -30,6 +31,8 @@ export interface CalendarHeaderProps {
   calendar: CalendarNavigationState;
   theme: ThemeMode;
   pendingRolloverCount: number;
+  scheduledDates?: ReadonlySet<ISODateString>;
+  onGoToToday: () => void;
   onToggleTheme: () => void;
   onAddActivity: () => void;
   onOpenRolloverReview: () => void;
@@ -43,6 +46,8 @@ export function CalendarHeader({
   calendar,
   theme,
   pendingRolloverCount,
+  scheduledDates,
+  onGoToToday,
   onToggleTheme,
   onAddActivity,
   onOpenRolloverReview,
@@ -52,9 +57,15 @@ export function CalendarHeader({
   onSignOut,
 }: CalendarHeaderProps) {
   const windowLabel = `${calendar.dayRange} days`;
+  const todayIso = toISODate(calendar.today);
+  const isMobileAtToday =
+    calendar.isStartToday && (!activeMobileIso || activeMobileIso === todayIso);
 
   return (
-    <header className="sticky top-0 z-20 w-full border-b border-border-subtle bg-surface/95 backdrop-blur-md shadow-[var(--df-shadow-xs)]">
+    <header
+      data-calendar-header="true"
+      className="sticky top-0 z-20 w-full border-b border-border-subtle bg-surface/95 backdrop-blur-md shadow-[var(--df-shadow-xs)]"
+    >
       {/* Desktop Header */}
       <div className="hidden lg:flex w-full items-center justify-between gap-3 px-5 py-3.5 xl:px-6">
         <div className="flex items-baseline gap-3 min-w-0">
@@ -90,7 +101,7 @@ export function CalendarHeader({
             <Button
               variant={calendar.isStartToday ? 'secondary' : 'primary'}
               size="sm"
-              onClick={calendar.goToToday}
+              onClick={onGoToToday}
               aria-label="Go to today"
               title="Return to today"
             >
@@ -255,9 +266,11 @@ export function CalendarHeader({
               <ChevronLeft className="h-3.5 w-3.5" />
             </Button>
             <Button
-              variant={calendar.isStartToday ? 'secondary' : 'primary'}
+              variant={isMobileAtToday ? 'secondary' : 'primary'}
               size="sm"
-              onClick={calendar.goToToday}
+              data-testid="mobile-today-button"
+              onClick={onGoToToday}
+              aria-label="Go to today"
               className="px-2.5"
             >
               Today
@@ -306,21 +319,33 @@ export function CalendarHeader({
           {calendar.visibleDates.map((date) => {
             const iso = toISODate(date);
             const isTodayDate = isSameDay(date, calendar.today);
-            const isFocused = activeMobileIso
+            const isActive = activeMobileIso
               ? activeMobileIso === iso
               : isSameDay(date, calendar.startDate);
+            const hasScheduledEvent = Boolean(scheduledDates?.has(iso));
 
             return (
               <button
                 key={iso}
                 type="button"
+                data-strip-date={iso}
+                data-active={isActive ? 'true' : 'false'}
+                data-today={isTodayDate ? 'true' : 'false'}
+                data-has-scheduled={hasScheduledEvent ? 'true' : 'false'}
+                aria-pressed={isActive}
+                aria-current={isTodayDate ? 'date' : undefined}
+                aria-label={
+                  hasScheduledEvent
+                    ? `${format(date, 'EEEE, MMMM d')} — has scheduled events`
+                    : format(date, 'EEEE, MMMM d')
+                }
                 onClick={() => onSelectMobileDayCard(iso)}
                 className={cn(
                   'flex flex-col items-center justify-center rounded-[var(--df-radius-sm)] border py-1.5 px-1 transition-all duration-150 cursor-pointer min-w-0',
-                  isTodayDate
-                    ? 'border-border-today bg-today text-accent-text shadow-[var(--df-shadow-xs)]'
-                    : isFocused
-                      ? 'border-border-strong bg-surface text-ink-primary shadow-[var(--df-shadow-xs)]'
+                  isActive
+                    ? 'border-accent bg-accent text-ink-inverse shadow-[var(--df-shadow-xs)]'
+                    : isTodayDate
+                      ? 'border-border-today bg-today text-accent-text ring-1 ring-inset ring-accent/35 shadow-[var(--df-shadow-xs)]'
                       : 'border-border-subtle bg-surface-muted text-ink-secondary hover:bg-subtle',
                 )}
               >
@@ -329,6 +354,18 @@ export function CalendarHeader({
                 </span>
                 <span className="mt-1 text-xs font-semibold tabular-nums leading-none">
                   {format(date, 'd')}
+                </span>
+                <span className="mt-1 flex h-1.5 items-center justify-center">
+                  {hasScheduledEvent && (
+                    <span
+                      data-testid="scheduled-event-dot"
+                      aria-hidden="true"
+                      className={cn(
+                        'h-1.5 w-1.5 rounded-full',
+                        isActive ? 'bg-amber-300' : 'bg-warning',
+                      )}
+                    />
+                  )}
                 </span>
               </button>
             );

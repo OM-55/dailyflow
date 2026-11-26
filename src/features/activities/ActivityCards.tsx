@@ -9,6 +9,10 @@ import {
   Repeat,
   StickyNote,
 } from 'lucide-react';
+import {
+  formatScheduledTimeRange,
+  isOvernightScheduledEvent,
+} from '@/features/calendar/timeUtils';
 import { formatDuration, resolveCategoryDisplay } from '@/lib/categories';
 import { cn } from '@/lib/cn';
 import { PRIORITIES } from '@/lib/priorities';
@@ -35,11 +39,19 @@ export function ScheduledEventItem({
   onToggleComplete,
 }: ScheduledEventItemProps) {
   const cat = resolveCategoryDisplay(event.category, categories);
+  const overnight = isOvernightScheduledEvent(event);
+  const timeRangeLabel = formatScheduledTimeRange(
+    event.date,
+    event.startTime,
+    event.endTime,
+    event.endDate,
+  );
 
   return (
     <article
       data-testid="scheduled-event-card"
       data-activity-id={event.id}
+      data-overnight={overnight ? 'true' : 'false'}
       role="button"
       tabIndex={0}
       onClick={() => onSelect(event)}
@@ -66,14 +78,18 @@ export function ScheduledEventItem({
         style={{ backgroundColor: cat.dotVar }}
       />
 
-      <div className="pl-1.5 flex items-start justify-between gap-2 min-w-0">
+      <div className="pl-1.5 flex items-center justify-between gap-2 min-w-0">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
-              className="tabular-nums text-[11px] font-semibold tracking-tight truncate"
+              data-testid="scheduled-event-time"
+              className={cn(
+                'tabular-nums text-[11px] font-semibold tracking-tight',
+                overnight ? 'leading-tight break-words' : 'truncate',
+              )}
               style={{ color: cat.textVar }}
             >
-              {event.startTime} – {event.endTime}
+              {timeRangeLabel}
             </span>
             {event.reminderMinutes !== undefined && (
               <Bell
@@ -117,6 +133,7 @@ export function ScheduledEventItem({
 
         <button
           type="button"
+          data-testid="scheduled-complete-toggle"
           onClick={(e) => {
             e.stopPropagation();
             onToggleComplete(event);
@@ -129,14 +146,29 @@ export function ScheduledEventItem({
           }
           title={event.completed ? 'Completed' : 'Mark event complete'}
           className={cn(
-            'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors cursor-pointer',
-            event.completed
-              ? 'border-transparent text-ink-inverse'
-              : 'border-border-strong/80 bg-surface/75 hover:border-accent',
+            'flex shrink-0 items-center justify-center rounded-full transition-colors cursor-pointer',
+            'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent',
+            // Mobile: generous 44x44px touch target; Desktop: balanced compact target
+            'h-11 w-11 -mr-1.5',
+            compact ? 'lg:h-7 lg:w-7 lg:-mr-0.5' : 'lg:h-8 lg:w-8 lg:-mr-1',
           )}
-          style={event.completed ? { backgroundColor: cat.dotVar } : undefined}
         >
-          {event.completed && <Check className="h-2.5 w-2.5 stroke-[3]" />}
+          <span
+            aria-hidden="true"
+            className={cn(
+              'flex items-center justify-center rounded-full border-2 transition-all duration-150',
+              'h-6 w-6',
+              compact ? 'lg:h-4.5 lg:w-4.5' : 'lg:h-5 lg:w-5',
+              event.completed
+                ? 'border-transparent text-ink-inverse shadow-[var(--df-shadow-xs)]'
+                : 'border-border-strong/90 bg-surface/85 hover:border-accent',
+            )}
+            style={event.completed ? { backgroundColor: cat.dotVar } : undefined}
+          >
+            {event.completed && (
+              <Check className="h-3.5 w-3.5 lg:h-3 lg:w-3 stroke-[3]" />
+            )}
+          </span>
         </button>
       </div>
     </article>
