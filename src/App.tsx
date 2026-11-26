@@ -23,6 +23,8 @@ import { CalendarHeader } from '@/features/calendar/CalendarHeader';
 import { toISODate } from '@/features/calendar/dateUtils';
 import { useCalendarKeyboardNav } from '@/features/calendar/useCalendarKeyboardNav';
 import { useCalendarState } from '@/features/calendar/useCalendarState';
+import { SettingsPage } from '@/features/categories/SettingsPage';
+import { useCategories, type CategoriesState } from '@/features/categories/useCategories';
 import { HomePage } from '@/features/marketing/HomePage';
 import { MigrationModal } from '@/features/migration/MigrationModal';
 import {
@@ -36,7 +38,7 @@ import { MobileCalendarSheet } from '@/features/sidebar/MobileCalendarSheet';
 import { Sidebar } from '@/features/sidebar/Sidebar';
 import { useTheme } from '@/features/theme/useTheme';
 import { supabase } from '@/lib/supabaseClient';
-import { createActivityRepository } from '@/services';
+import { createActivityRepository, createCategoryRepository } from '@/services';
 import type { Activity, ISODateString } from '@/types/activity';
 import type { ThemeMode, ThemePreference } from '@/types/calendar';
 
@@ -44,6 +46,7 @@ interface WorkspaceProps {
   userId: string | null;
   userEmail: string | null;
   isCloudMode: boolean;
+  categoriesState: CategoriesState;
   theme: ThemeMode;
   themePreference: ThemePreference;
   onToggleTheme: () => void;
@@ -57,6 +60,7 @@ function CalendarWorkspace({
   userId,
   userEmail,
   isCloudMode,
+  categoriesState,
   theme,
   themePreference,
   onToggleTheme,
@@ -71,9 +75,16 @@ function CalendarWorkspace({
 
   const calendar = useCalendarState(5);
   const todayIso = toISODate(calendar.today);
+  const windowStartIso = toISODate(calendar.startDate);
+  const windowEndIso = toISODate(calendar.endDate);
 
   const repository = useMemo(() => createActivityRepository(userId), [userId]);
-  const activitiesState = useActivities(todayIso, repository);
+  const activitiesState = useActivities(
+    todayIso,
+    windowStartIso,
+    windowEndIso,
+    repository,
+  );
 
   // Activity create / edit modal state
   const [activityModalOpen, setActivityModalOpen] = useState(false);
@@ -147,6 +158,13 @@ function CalendarWorkspace({
     return result;
   };
 
+  const editingSeries =
+    editingActivity &&
+    editingActivity.kind === 'flexible' &&
+    editingActivity.recurrenceSeriesId
+      ? (activitiesState.seriesById.get(editingActivity.recurrenceSeriesId) ?? null)
+      : null;
+
   const pendingCount = activitiesState.pendingRolloverTasks.length;
 
   return (
@@ -154,6 +172,7 @@ function CalendarWorkspace({
       {/* Desktop Left Sidebar */}
       <Sidebar
         calendar={calendar}
+        categories={categoriesState.categories}
         userEmail={userEmail}
         isCloudMode={isCloudMode}
         isOnline={activitiesState.isOnline}
@@ -302,6 +321,7 @@ function CalendarWorkspace({
               startDate={calendar.startDate}
               dayRange={calendar.dayRange}
               activities={activitiesState.activities}
+              categories={categoriesState.categories}
               dailyNotes={activitiesState.dailyNotes}
               onSelectActivity={handleOpenEditModal}
               onToggleComplete={activitiesState.toggleActivityComplete}
@@ -324,10 +344,17 @@ function CalendarWorkspace({
       <ActivityModal
         open={activityModalOpen}
         defaultDate={activityModalDate}
+        todayIso={todayIso}
+        categories={categoriesState.categories}
         editingActivity={editingActivity}
+        editingSeries={editingSeries}
         onCreate={activitiesState.createActivity}
         onUpdate={activitiesState.updateActivity}
         onDelete={activitiesState.deleteActivity}
+        onUpdateSeries={activitiesState.updateRecurringSeries}
+        onSkipOccurrence={activitiesState.skipRecurringOccurrence}
+        onStopSeries={activitiesState.stopRecurringSeries}
+        onDeleteSeries={activitiesState.deleteRecurringSeries}
         onClose={() => setActivityModalOpen(false)}
       />
 
@@ -335,6 +362,7 @@ function CalendarWorkspace({
         open={rolloverModalOpen}
         todayIso={todayIso}
         tasks={activitiesState.pendingRolloverTasks}
+        categories={categoriesState.categories}
         onResolve={activitiesState.resolveRolloverTask}
         onClose={() => setRolloverModalOpen(false)}
       />
@@ -378,6 +406,10 @@ export function App() {
   const themeState = useTheme(auth.user?.id ?? null);
   const pwa = usePwa();
 
+  const userId = auth.user?.id ?? null;
+  const categoryRepository = useMemo(() => createCategoryRepository(userId), [userId]);
+  const categoriesState = useCategories(categoryRepository);
+
   const handleSignOut = async () => {
     await auth.signOut();
     navigate('/login', { replace: true });
@@ -394,10 +426,11 @@ export function App() {
     }
     return (
       <CalendarWorkspace
-        key={auth.user?.id ?? 'local'}
-        userId={auth.user?.id ?? null}
+        key={userId ?? 'local'}
+        userId={userId}
         userEmail={auth.user?.email ?? null}
         isCloudMode={isCloudMode}
+        categoriesState={categoriesState}
         theme={themeState.resolvedTheme}
         themePreference={themeState.preference}
         onToggleTheme={themeState.toggleTheme}
@@ -405,6 +438,24 @@ export function App() {
         canInstallPwa={pwa.canInstall}
         onInstallPwa={() => void pwa.promptInstall()}
         onSignOut={isCloudMode ? () => void handleSignOut() : undefined}
+      />
+    );
+  };
+
+  const renderProtectedSettings = () => {
+    if (auth.isAuthEnabled && auth.isLoading) {
+      return <FullScreenLoading />;
+    }
+    if (auth.isAuthEnabled && !auth.user) {
+      return <Navigate to="/login" replace />;
+    }
+    return (
+      <SettingsPage
+        categoriesState={categoriesState}
+        theme={themeState.resolvedTheme}
+        themePreference={themeState.preference}
+        onToggleTheme={themeState.toggleTheme}
+        onSetThemePreference={themeState.setPreference}
       />
     );
   };
@@ -455,6 +506,7 @@ export function App() {
           }
         />
         <Route path="/app" element={renderProtectedApp()} />
+        <Route path="/app/settings" element={renderProtectedSettings()} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 

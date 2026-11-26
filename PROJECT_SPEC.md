@@ -1,6 +1,6 @@
 # DailyFlow — Project Specification & Architecture
 
-> **Status:** Milestone 6 — Public Website, Auth Pages, Keyboard Navigation, Theme Persistence & PWA (Ready for Review)  
+> **Status:** Milestone 7.1 — Recurring Flexible Tasks, Custom Categories & Rollover Fix (Ready for DB Migration & Testing)  
 > **Product Type:** Flexible, date-based daily planning calendar (Desktop-first, mobile-responsive, installable PWA)
 
 ---
@@ -147,7 +147,8 @@ dailyflow/
 | **M3 — Activities & Manual Review** *(Approved)* | Local CRUD and manual rollover workflow | Scheduled Events & Flexible Tasks with distinct behavior, universal Add/Edit/Delete modal with validation & delete confirmation, 6 categories (`Study`, `Work`, `Health`, `Personal`, `Errands`, `Other`), priorities (`Low`, `Medium`, `High`), separate completion stats, activity notes & daily notes, manual unfinished-task rollover review (`Move to Tomorrow`, `Custom Date`, `Keep on Original Date`, `Discard`), LocalStorage repository adapter behind `ActivityRepository`. |
 | **M4 — Drag & Drop** *(Approved)* | Tactile flexible-task reordering & rescheduling | `@dnd-kit` drag-and-drop for flexible tasks across day columns and within the same day in 3/5/7-day views, atomic contiguous re-indexing via `dndLogic` + `ActivityRepository` + LocalStorage, lifted `DragOverlay` & drop-zone highlights, touch-friendly `TouchSensor` + `touch-none` grip handle, keyboard accessibility (`KeyboardSensor` + ARIA announcements), scheduled events remain non-draggable. |
 | **M5 — Supabase Integration** *(Approved)* | Cloud persistence, Auth, RLS, Realtime & Migration | Relational SQL schema (`supabase/migrations/001_initial_schema.sql`, `002_grant_authenticated_permissions.sql`) with strict RLS across all 6 tables, email/password Auth, `SupabaseActivityRepository` (preserving `LocalStorageActivityRepository` fallback), idempotent verified LocalStorage-to-Supabase migration, Supabase Realtime + reconnect sync, offline/error recovery UI. |
-| **M6 — Public Site, Keyboard Nav, Theme Persistence & PWA** *(Current — Ready for Review)* | Public homepage, dedicated auth routes, desktop shortcuts, theme sync & installable PWA | Public landing page at `/` with live calendar preview, dedicated `/login`, `/signup`, `/forgot-password` pages & protected `/app` route, desktop keyboard navigation (`←`/`→`, `Shift + ←`/`→`), anti-flash persisted Light/Dark/System themes synced to Supabase profiles, installable `vite-plugin-pwa` manifest + custom 192/512 PNG icons + safe SW update prompt + NetworkOnly Supabase security policy, Vercel SPA rewrites (`vercel.json`). |
+| **M6 — Public Site, Keyboard Nav, Theme Persistence & PWA** *(Approved)* | Public homepage, dedicated auth routes, desktop shortcuts, theme sync & installable PWA | Public landing page at `/` with live calendar preview, dedicated `/login`, `/signup`, `/forgot-password` pages & protected `/app` route, desktop keyboard navigation (`←`/`→`, `Shift + ←`/`→`), anti-flash persisted Light/Dark/System themes synced to Supabase profiles, installable `vite-plugin-pwa` manifest + custom 192/512 PNG icons + safe SW update prompt + NetworkOnly Supabase security policy, Vercel SPA rewrites (`vercel.json`). |
+| **M7.1 — Recurring Flexible Tasks, Custom Categories & Rollover Fix** *(Current)* | Optional flexible-task recurrence, dynamic custom categories + Entertainment, Move to Today rollover | Incremental migration `003_m7_1_recurrence_categories_rollover.sql`, `recurring_task_series` table + DB unique `(user_id, recurrence_series_id, recurrence_occurrence_date)` duplicate guard, optional 7-day custom weekday selector, per-occurrence & series editing/skipping/stopping, 7th default category (`Entertainment`), user-created custom categories with `/app/settings` management & safe activity reassignment on delete, manual rollover fixed from `Move to Tomorrow` to `Move to Today` (actual current local date). |
 
 ---
 
@@ -254,3 +255,42 @@ dailyflow/
 - Service Worker (`vite-plugin-pwa`, `registerType: 'prompt'`): precaches static app shell assets for offline app-shell launch and shows a safe **Update Now** prompt when a new version is ready (`PwaPrompts.tsx`).
 - **Security Policy**: All `https://*.supabase.co/*` requests use `NetworkOnly` so authenticated Supabase responses and private user data are never cached in the service worker. Offline mode transparently reports that cloud writes require reconnection.
 - **Installing DailyFlow**: Click **Install DailyFlow** when prompted (or use the browser address bar install icon on Chrome/Edge desktop or **Add to Home Screen** on Android Chrome).
+
+
+---
+
+## 11. Database Safety, Backup & Incremental Migration Policy (Supabase Free Plan)
+
+Before M7.1 and every subsequent schema change, DailyFlow enforces strict Free-plan data-preservation rules (full procedure in [`supabase/BACKUP_AND_RESTORE.md`](./supabase/BACKUP_AND_RESTORE.md)):
+
+- **Free Plan Only:** No paid Supabase add-ons or external backup services.
+- **Protected User Tables (6):** `profiles`, `categories`, `scheduled_events`, `flexible_tasks`, `rollover_decisions`, `daily_notes`.
+- **Complete All-Users Pre-Migration Backups:** Before every significant migration, export the full `public` schema + **all users'** data via native `pg_dump` + `psql` over Supabase's Session-Mode Pooler (`../dailyflow-backups/backup-all-users.ps1`, zero Docker/Podman required), keeping `export-user-backup.mjs` as a secondary personal-account recovery option.
+- **Off-Repo Storage Only:** All backups stay outside GitHub (`../dailyflow-backups/`) and outside production DB; `.gitignore` blocks `backups/`, `*.dump`, `*.backup`, `*.bak.sql`, `*.bak.json`.
+- **Non-Destructive Incremental Migrations Only:** Never drop, reset, truncate, or unnecessarily recreate existing tables; always use incremental `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` / `CREATE TABLE IF NOT EXISTS` migrations while preserving existing records, foreign keys, `user_id` ownership, and RLS policies.
+- **Post-Migration Verification & Approval Gate:** Verify existing records after every migration, and ask for explicit user approval before any potentially destructive database operation.
+
+
+---
+
+## 12. M7.1 Architecture — Recurring Flexible Tasks, Custom Categories & Rollover Fix
+
+### 1. Optional Recurring Flexible Tasks (`recurrenceLogic.ts`, `recurring_task_series`)
+- **Opt-In Only:** Repeat toggle defaults to OFF; scheduled events remain unchanged.
+- **Any Weekday Combination:** Users choose any subset of `Mon`–`Sun` plus optional `startDate` and `endDate`.
+- **Independent Occurrences & Duplicate Prevention:**
+  - `recurring_task_series` stores the user-owned template with strict RLS + Realtime.
+  - Visible/recent dates are idempotently materialized into real `flexible_tasks` rows carrying `recurrence_series_id`, `recurrence_occurrence_date`, and `recurrence_rule`.
+  - PostgreSQL constraint `UNIQUE (user_id, recurrence_series_id, recurrence_occurrence_date)` guarantees zero duplicates even across concurrent devices.
+  - Moving an occurrence updates `date` while keeping `recurrence_occurrence_date`, so the original weekday is never regenerated.
+  - Skipping sets `status = 'skipped'`, hiding the card and excluding it from rollover while preventing regeneration.
+  - Editing supports **This occurrence only**, **Future occurrences**, and **All incomplete**, plus **Skip occurrence**, **Stop series**, and **Delete series**.
+
+### 2. Custom Categories + Entertainment (`categoryRepository.ts`, `useCategories.ts`, `SettingsPage.tsx`)
+- **7th Default Category:** `Entertainment` added idempotently for all existing and new users via `003_m7_1_recurrence_categories_rollover.sql` + updated `handle_new_user()` trigger.
+- **Full CRUD & Sync:** Protected `/app/settings` page displays default & custom categories, 12 accessible light/dark color swatches, case-insensitive per-user name uniqueness, and Supabase Realtime sync across devices.
+- **Zero-Loss Deletion:** Deleting any non-fallback category checks usage across `scheduled_events`, `flexible_tasks`, and `recurring_task_series` and requires reassignment to another category or `Other` before removal.
+
+### 3. Manual Rollover Fix (`rolloverLogic.ts`, `RolloverReviewModal.tsx`)
+- Renamed **Move to Tomorrow** -> **Move to Today** (`action = 'move_today'`), always moving any overdue flexible task directly to the actual current local `YYYY-MM-DD` date (`todayIso`), never `originalTaskDate + 1` or `today + 1`.
+- Preserves `move_tomorrow` in the DB check constraint so all existing historical `rollover_decisions` remain intact.

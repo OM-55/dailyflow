@@ -42,7 +42,7 @@
   --df-warning-soft: #fef4e4;
   --df-warning-border: #f0d2a0;
 
-  /* Category Palette (Noticeable, high-legibility, tasteful tints) */
+  /* Category Palette — Default 7 + Curated Custom Tints */
   --df-cat-study-bg: #e7edff;
   --df-cat-study-border: #c1ceff;
   --df-cat-study-dot: #3b5bdb;
@@ -68,10 +68,41 @@
   --df-cat-errands-dot: #c9405b;
   --df-cat-errands-text: #992a41;
 
+  --df-cat-entertainment-bg: #f1eaff;
+  --df-cat-entertainment-border: #d5c1fc;
+  --df-cat-entertainment-dot: #7950f2;
+  --df-cat-entertainment-text: #5c37bf;
+
   --df-cat-other-bg: #eceae5;
   --df-cat-other-border: #cfc9be;
   --df-cat-other-dot: #6b675e;
   --df-cat-other-text: #4a4740;
+
+  /* Additional Custom Category Color Swatches */
+  --df-cat-teal-bg: #dff5f3;
+  --df-cat-teal-border: #a9dfda;
+  --df-cat-teal-dot: #0ca699;
+  --df-cat-teal-text: #097970;
+
+  --df-cat-coral-bg: #fdeae3;
+  --df-cat-coral-border: #f5c3b1;
+  --df-cat-coral-dot: #e05a33;
+  --df-cat-coral-text: #b23f1e;
+
+  --df-cat-olive-bg: #eef4df;
+  --df-cat-olive-border: #cddca9;
+  --df-cat-olive-dot: #668c24;
+  --df-cat-olive-text: #4b6918;
+
+  --df-cat-berry-bg: #fae6f3;
+  --df-cat-berry-border: #ebbadd;
+  --df-cat-berry-dot: #c23396;
+  --df-cat-berry-text: #91216f;
+
+  --df-cat-sky-bg: #e3f4fc;
+  --df-cat-sky-border: #b3ddf2;
+  --df-cat-sky-dot: #1092c7;
+  --df-cat-sky-text: #0b6d96;
 
   /* Elevation */
   --df-shadow-xs: 0 1px 2px rgba(24, 21, 16, 0.06), 0 1px 1px rgba(24, 21, 16, 0.03);
@@ -123,7 +154,7 @@
   --df-warning-soft: #2e2315;
   --df-warning-border: #523d20;
 
-  /* Category Palette */
+  /* Category Palette — Default 7 + Curated Custom Tints */
   --df-cat-study-bg: #1c2238;
   --df-cat-study-border: #2e3961;
   --df-cat-study-dot: #748ffc;
@@ -149,10 +180,41 @@
   --df-cat-errands-dot: #f06583;
   --df-cat-errands-text: #ffbac8;
 
+  --df-cat-entertainment-bg: #261e38;
+  --df-cat-entertainment-border: #423363;
+  --df-cat-entertainment-dot: #9775fa;
+  --df-cat-entertainment-text: #d0bfff;
+
   --df-cat-other-bg: #242320;
   --df-cat-other-border: #3a3833;
   --df-cat-other-dot: #9e9b92;
   --df-cat-other-text: #d2cfc7;
+
+  /* Additional Custom Category Color Swatches */
+  --df-cat-teal-bg: #152b2a;
+  --df-cat-teal-border: #214a47;
+  --df-cat-teal-dot: #38d9c8;
+  --df-cat-teal-text: #96f2e8;
+
+  --df-cat-coral-bg: #311f19;
+  --df-cat-coral-border: #573327;
+  --df-cat-coral-dot: #ff8763;
+  --df-cat-coral-text: #ffc4b3;
+
+  --df-cat-olive-bg: #232a17;
+  --df-cat-olive-border: #3c4a24;
+  --df-cat-olive-dot: #a9d159;
+  --df-cat-olive-text: #d8f0a8;
+
+  --df-cat-berry-bg: #2f1a29;
+  --df-cat-berry-border: #542a48;
+  --df-cat-berry-dot: #f06ec7;
+  --df-cat-berry-text: #ffbae9;
+
+  --df-cat-sky-bg: #152732;
+  --df-cat-sky-border: #214457;
+  --df-cat-sky-dot: #4bc5f2;
+  --df-cat-sky-text: #a8e4fa;
 
   /* Elevation */
   --df-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);

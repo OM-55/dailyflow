@@ -6,15 +6,18 @@ import {
   Clock,
   CornerDownRight,
   MapPin,
+  Repeat,
   StickyNote,
 } from 'lucide-react';
-import { CATEGORIES, formatDuration } from '@/lib/categories';
+import { formatDuration, resolveCategoryDisplay } from '@/lib/categories';
 import { cn } from '@/lib/cn';
 import { PRIORITIES } from '@/lib/priorities';
 import type { FlexibleTask, ScheduledEvent } from '@/types/activity';
+import type { Category } from '@/types/category';
 
 interface ScheduledEventItemProps {
   event: ScheduledEvent;
+  categories?: readonly Category[];
   compact?: boolean;
   onSelect: (event: ScheduledEvent) => void;
   onToggleComplete: (event: ScheduledEvent) => void;
@@ -26,11 +29,12 @@ interface ScheduledEventItemProps {
  */
 export function ScheduledEventItem({
   event,
+  categories,
   compact = false,
   onSelect,
   onToggleComplete,
 }: ScheduledEventItemProps) {
-  const cat = CATEGORIES[event.category] ?? CATEGORIES.other;
+  const cat = resolveCategoryDisplay(event.category, categories);
 
   return (
     <article
@@ -141,6 +145,7 @@ export function ScheduledEventItem({
 
 interface FlexibleTaskItemProps {
   task: FlexibleTask;
+  categories?: readonly Category[];
   compact?: boolean;
   onSelect?: (task: FlexibleTask) => void;
   onToggleComplete?: (task: FlexibleTask) => void;
@@ -154,6 +159,7 @@ interface FlexibleTaskItemProps {
  */
 export function FlexibleTaskItem({
   task,
+  categories,
   compact = false,
   onSelect,
   onToggleComplete,
@@ -161,16 +167,18 @@ export function FlexibleTaskItem({
   isOverlay = false,
   isDraggingPlaceholder = false,
 }: FlexibleTaskItemProps) {
-  const cat = CATEGORIES[task.category] ?? CATEGORIES.other;
+  const cat = resolveCategoryDisplay(task.category, categories);
   const priority = PRIORITIES[task.priority] ?? PRIORITIES.medium;
   const durationLabel = formatDuration(task.estimatedMinutes);
   const isCarriedOver = Boolean(task.originalDate && task.originalDate !== task.date);
+  const isRecurring = Boolean(task.recurrenceSeriesId);
   const hasNotes = Boolean(task.description || task.notes);
 
   return (
     <article
       data-testid="flexible-task-card"
       data-activity-id={task.id}
+      data-recurring={isRecurring ? 'true' : 'false'}
       role={isOverlay ? undefined : 'button'}
       tabIndex={isOverlay ? undefined : 0}
       onClick={() => onSelect?.(task)}
@@ -259,6 +267,16 @@ export function FlexibleTaskItem({
             <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2 py-0.5 text-[11px] font-medium text-ink-secondary tabular-nums">
               <Clock className="h-2.5 w-2.5 text-ink-muted" />
               {durationLabel}
+            </span>
+          )}
+
+          {isRecurring && (
+            <span
+              className="inline-flex items-center gap-0.5 rounded-full bg-accent-soft/80 px-1.5 py-0.5 text-[10px] font-medium text-accent-text"
+              title="Recurring flexible task"
+              aria-label="Recurring task"
+            >
+              <Repeat className="h-2.5 w-2.5" />
             </span>
           )}
 

@@ -1,5 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { getDay, parseISO } from 'date-fns';
 import { reorderFlexibleTasks } from '@/features/activities/dndLogic';
+import {
+  findMissingOccurrenceDates,
+  formatRecurrenceRule,
+  normalizeWeekdays,
+} from '@/features/activities/recurrenceLogic';
 import {
   applyRolloverDecisionToTask,
   isEligibleForRollover,
@@ -9,17 +15,25 @@ import type {
   ApplyRolloverInput,
   CategoryId,
   CreateActivityInput,
+  CreateFlexibleTaskInput,
   DailyNote,
   FlexibleTask,
   FlexibleTaskStatus,
   ISODateString,
+  RecurringTaskSeries,
   RolloverDecision,
   RolloverDecisionAction,
   ScheduledEvent,
   TaskPriority,
   UpdateActivityInput,
+  UpdateRecurringSeriesInput,
+  Weekday,
 } from '@/types/activity';
-import type { ActivityRepository } from './activityRepository';
+import type {
+  ActivityRepository,
+  SeriesStopResult,
+  SeriesUpdateResult,
+} from './activityRepository';
 
 interface ScheduledEventRow {
   id: string;
@@ -54,6 +68,29 @@ interface FlexibleTaskRow {
   status: FlexibleTaskStatus;
   position: number;
   original_date: string | null;
+  recurrence_rule?: string | null;
+  recurrence_series_id?: string | null;
+  recurrence_occurrence_date?: string | null;
+  recurrence_customized?: boolean | null;
+  created_at: string;
+  updated_at: string;
+}
+
+interface RecurringSeriesRow {
+  id: string;
+  user_id: string;
+  title: string;
+  estimated_minutes: number | null;
+  category_slug: CategoryId;
+  category_id: string | null;
+  priority: TaskPriority;
+  description: string | null;
+  notes: string | null;
+  reminder_time: string | null;
+  weekdays: number[];
+  start_date: string;
+  end_date: string | null;
+  is_active: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -130,6 +167,29 @@ function mapFlexibleRow(
     rolloverHistory: sortedHistory,
     lastRolloverDecision:
       sortedHistory.length > 0 ? sortedHistory[sortedHistory.length - 1] : undefined,
+    recurrenceSeriesId: row.recurrence_series_id ?? undefined,
+    recurrenceOccurrenceDate: row.recurrence_occurrence_date ?? undefined,
+    recurrenceRule: row.recurrence_rule ?? undefined,
+    recurrenceCustomized: Boolean(row.recurrence_customized),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function mapSeriesRow(row: RecurringSeriesRow): RecurringTaskSeries {
+  return {
+    id: row.id,
+    title: row.title,
+    category: row.category_slug,
+    priority: row.priority,
+    estimatedMinutes: row.estimated_minutes ?? undefined,
+    description: row.description ?? undefined,
+    notes: row.notes ?? undefined,
+    reminderTime: row.reminder_time ?? undefined,
+    weekdays: normalizeWeekdays(row.weekdays as Weekday[]),
+    startDate: row.start_date,
+    endDate: row.end_date ?? undefined,
+    isActive: row.is_active,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -147,10 +207,22 @@ function groupDecisionsByTask(
   return map;
 }
 
-function formatSupabaseError(context: string, error: { message?: string; code?: string }): Error {
+function isMissingM7TableError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) return false;
+  return (
+    error.code === '42P01' ||
+    error.code === 'PGRST205' ||
+    Boolean(error.message?.includes('recurring_task_series'))
+  );
+}
+
+function formatSupabaseError(
+  context: string,
+  error: { message?: string; code?: string },
+): Error {
   if (error.code === '42P01' || error.message?.includes('Could not find the table')) {
     return new Error(
-      `Database tables are not initialized yet. Run supabase/migrations/001_initial_schema.sql in your Supabase SQL Editor.`,
+      `Database tables need migration. Run supabase/migrations/003_m7_1_recurrence_categories_rollover.sql in your Supabase SQL Editor.`,
     );
   }
   return new Error(`${context}: ${error.message ?? 'Unexpected cloud sync error'}`);
@@ -159,7 +231,6 @@ function formatSupabaseError(context: string, error: { message?: string; code?: 
 export class SupabaseActivityRepository implements ActivityRepository {
   private readonly client: SupabaseClient;
   private readonly userId: string;
-  private categoryIdCache: Map<CategoryId, string> | null = null;
   private activityKindCache = new Map<string, 'scheduled' | 'flexible'>();
 
   constructor(client: SupabaseClient, userId: string) {
@@ -168,18 +239,14 @@ export class SupabaseActivityRepository implements ActivityRepository {
   }
 
   private async resolveCategoryId(slug: CategoryId): Promise<string | null> {
-    if (!this.categoryIdCache) {
-      const { data } = await this.client
-        .from('categories')
-        .select('id, slug')
-        .eq('user_id', this.userId);
+    const { data } = await this.client
+      .from('categories')
+      .select('id')
+      .eq('user_id', this.userId)
+      .eq('slug', slug)
+      .maybeSingle();
 
-      this.categoryIdCache = new Map();
-      for (const row of data ?? []) {
-        this.categoryIdCache.set(row.slug as CategoryId, row.id as string);
-      }
-    }
-    return this.categoryIdCache.get(slug) ?? null;
+    return (data?.id as string | undefined) ?? null;
   }
 
   private async fetchDecisionsForTasks(
@@ -491,6 +558,9 @@ export class SupabaseActivityRepository implements ActivityRepository {
     if (patch.completed !== undefined) payload.completed = patch.completed;
     if (patch.status !== undefined) payload.status = patch.status;
     if (patch.position !== undefined) payload.position = patch.position;
+    if (patch.recurrenceCustomized !== undefined) {
+      payload.recurrence_customized = patch.recurrenceCustomized;
+    }
 
     const { data, error } = await this.client
       .from('flexible_tasks')
@@ -737,6 +807,395 @@ export class SupabaseActivityRepository implements ActivityRepository {
     };
   }
 
+  // --------------------------------------------------------------------------
+  // M7.1 Optional Recurring Flexible Tasks
+  // --------------------------------------------------------------------------
+
+  async listRecurringSeries(): Promise<RecurringTaskSeries[]> {
+    const { data, error } = await this.client
+      .from('recurring_task_series')
+      .select('*')
+      .eq('user_id', this.userId)
+      .order('created_at', { ascending: true });
+
+    if (error) {
+      if (isMissingM7TableError(error)) return [];
+      throw formatSupabaseError('Failed to load recurring task series', error);
+    }
+
+    return ((data ?? []) as RecurringSeriesRow[]).map(mapSeriesRow);
+  }
+
+  async createRecurringSeries(
+    input: CreateFlexibleTaskInput,
+    windowStart: ISODateString,
+    windowEnd: ISODateString,
+  ): Promise<{ series: RecurringTaskSeries; createdOccurrences: FlexibleTask[] }> {
+    if (!input.recurrence || input.recurrence.weekdays.length === 0) {
+      throw new Error('Select at least one weekday for a recurring task.');
+    }
+
+    const categoryId = await this.resolveCategoryId(input.category);
+    const weekdays = normalizeWeekdays(input.recurrence.weekdays);
+    const startDate = input.recurrence.startDate || input.date;
+    const endDate = input.recurrence.endDate || null;
+
+    const { data, error } = await this.client
+      .from('recurring_task_series')
+      .insert({
+        user_id: this.userId,
+        title: input.title.trim(),
+        category_slug: input.category,
+        category_id: categoryId,
+        priority: input.priority,
+        estimated_minutes:
+          input.estimatedMinutes && input.estimatedMinutes > 0
+            ? input.estimatedMinutes
+            : null,
+        description: input.description?.trim() || null,
+        notes: input.notes?.trim() || null,
+        reminder_time: input.reminderTime || null,
+        weekdays,
+        start_date: startDate,
+        end_date: endDate,
+        is_active: true,
+      })
+      .select('*')
+      .single();
+
+    if (error || !data) {
+      throw formatSupabaseError('Failed to create recurring task series', error ?? {});
+    }
+
+    const series = mapSeriesRow(data as RecurringSeriesRow);
+    const effectiveStart = series.startDate < windowStart ? series.startDate : windowStart;
+    const effectiveEnd = series.startDate > windowEnd ? series.startDate : windowEnd;
+    const createdOccurrences = await this.ensureRecurringOccurrences(
+      effectiveStart,
+      effectiveEnd,
+    );
+
+    return { series, createdOccurrences };
+  }
+
+  async ensureRecurringOccurrences(
+    windowStart: ISODateString,
+    windowEnd: ISODateString,
+  ): Promise<FlexibleTask[]> {
+    const { data: seriesRows, error: seriesErr } = await this.client
+      .from('recurring_task_series')
+      .select('*')
+      .eq('user_id', this.userId)
+      .eq('is_active', true)
+      .lte('start_date', windowEnd);
+
+    if (seriesErr) {
+      if (isMissingM7TableError(seriesErr)) return [];
+      throw formatSupabaseError('Failed to check recurring series', seriesErr);
+    }
+
+    const activeSeries = ((seriesRows ?? []) as RecurringSeriesRow[])
+      .map(mapSeriesRow)
+      .filter((s) => !s.endDate || s.endDate >= windowStart);
+
+    if (activeSeries.length === 0) return [];
+
+    const seriesIds = activeSeries.map((s) => s.id);
+
+    // Fetch ALL existing occurrence rows for these series (including skipped, completed, moved, discarded)
+    // so moved/skipped occurrences are NEVER regenerated.
+    const [existingSeriesTasksRes, windowDayTasksRes, categoriesRes] = await Promise.all([
+      this.client
+        .from('flexible_tasks')
+        .select('*')
+        .eq('user_id', this.userId)
+        .in('recurrence_series_id', seriesIds),
+      this.client
+        .from('flexible_tasks')
+        .select('date, position')
+        .eq('user_id', this.userId)
+        .eq('status', 'active')
+        .gte('date', windowStart)
+        .lte('date', windowEnd),
+      this.client
+        .from('categories')
+        .select('id, slug')
+        .eq('user_id', this.userId),
+    ]);
+
+    if (existingSeriesTasksRes.error) {
+      throw formatSupabaseError(
+        'Failed to load existing recurring occurrences',
+        existingSeriesTasksRes.error,
+      );
+    }
+
+    const existingTasks = ((existingSeriesTasksRes.data ?? []) as FlexibleTaskRow[]).map(
+      (r) => mapFlexibleRow(r, []),
+    );
+
+    const maxPosByDate = new Map<string, number>();
+    for (const row of windowDayTasksRes.data ?? []) {
+      const d = row.date as string;
+      const p = row.position as number;
+      const cur = maxPosByDate.get(d);
+      if (cur === undefined || p > cur) maxPosByDate.set(d, p);
+    }
+
+    const catIdBySlug = new Map<string, string>();
+    for (const row of categoriesRes.data ?? []) {
+      catIdBySlug.set(row.slug as string, row.id as string);
+    }
+
+    const insertPayloads: Record<string, unknown>[] = [];
+    for (const series of activeSeries) {
+      const missingDates = findMissingOccurrenceDates(
+        series,
+        existingTasks,
+        windowStart,
+        windowEnd,
+      );
+      if (missingDates.length === 0) continue;
+
+      const rule = formatRecurrenceRule(series.weekdays);
+      const catId = catIdBySlug.get(series.category) ?? null;
+
+      for (const date of missingDates) {
+        const nextPos = (maxPosByDate.get(date) ?? -1) + 1;
+        maxPosByDate.set(date, nextPos);
+
+        insertPayloads.push({
+          user_id: this.userId,
+          title: series.title,
+          date,
+          category_slug: series.category,
+          category_id: catId,
+          priority: series.priority,
+          estimated_minutes: series.estimatedMinutes ?? null,
+          description: series.description ?? null,
+          notes: series.notes ?? null,
+          reminder_time: series.reminderTime ?? null,
+          completed: false,
+          status: 'active',
+          position: nextPos,
+          recurrence_series_id: series.id,
+          recurrence_occurrence_date: date,
+          recurrence_rule: rule,
+          recurrence_customized: false,
+        });
+      }
+    }
+
+    if (insertPayloads.length === 0) return [];
+
+    // Database-level idempotency via unique (user_id, recurrence_series_id, recurrence_occurrence_date)
+    const { data: insertedRows, error: upsertErr } = await this.client
+      .from('flexible_tasks')
+      .upsert(insertPayloads, {
+        onConflict: 'user_id,recurrence_series_id,recurrence_occurrence_date',
+        ignoreDuplicates: true,
+      })
+      .select('*');
+
+    if (upsertErr) {
+      throw formatSupabaseError('Failed to generate recurring occurrences', upsertErr);
+    }
+
+    return ((insertedRows ?? []) as FlexibleTaskRow[]).map((row) => {
+      this.activityKindCache.set(row.id, 'flexible');
+      return mapFlexibleRow(row, []);
+    });
+  }
+
+  async updateRecurringSeries(
+    seriesId: string,
+    patch: UpdateRecurringSeriesInput,
+    scope: 'future_occurrences' | 'all_incomplete',
+    fromDate: ISODateString,
+  ): Promise<SeriesUpdateResult> {
+    const payload: Record<string, unknown> = {};
+    if (patch.title !== undefined) payload.title = patch.title.trim();
+    if (patch.category !== undefined) {
+      payload.category_slug = patch.category;
+      payload.category_id = await this.resolveCategoryId(patch.category);
+    }
+    if (patch.priority !== undefined) payload.priority = patch.priority;
+    if ('estimatedMinutes' in patch) {
+      payload.estimated_minutes =
+        patch.estimatedMinutes && patch.estimatedMinutes > 0
+          ? patch.estimatedMinutes
+          : null;
+    }
+    if ('description' in patch) payload.description = patch.description?.trim() || null;
+    if ('notes' in patch) payload.notes = patch.notes?.trim() || null;
+    if ('reminderTime' in patch) payload.reminder_time = patch.reminderTime || null;
+    if (patch.weekdays !== undefined) {
+      payload.weekdays = normalizeWeekdays(patch.weekdays);
+    }
+    if (patch.startDate !== undefined) payload.start_date = patch.startDate;
+    if ('endDate' in patch) payload.end_date = patch.endDate ?? null;
+    if (patch.isActive !== undefined) payload.is_active = patch.isActive;
+
+    const { data: seriesData, error: seriesErr } = await this.client
+      .from('recurring_task_series')
+      .update(payload)
+      .eq('user_id', this.userId)
+      .eq('id', seriesId)
+      .select('*')
+      .single();
+
+    if (seriesErr || !seriesData) {
+      throw formatSupabaseError('Failed to update recurring series', seriesErr ?? {});
+    }
+
+    const updatedSeries = mapSeriesRow(seriesData as RecurringSeriesRow);
+    const rule = formatRecurrenceRule(updatedSeries.weekdays);
+    const weekdaySet = new Set<number>(updatedSeries.weekdays);
+    const categoryId = await this.resolveCategoryId(updatedSeries.category);
+
+    // Fetch active incomplete occurrences in this series
+    let query = this.client
+      .from('flexible_tasks')
+      .select('*')
+      .eq('user_id', this.userId)
+      .eq('recurrence_series_id', seriesId)
+      .eq('status', 'active')
+      .eq('completed', false);
+
+    if (scope === 'future_occurrences') {
+      query = query.gte('date', fromDate);
+    }
+
+    const { data: occRows, error: occErr } = await query;
+    if (occErr) {
+      throw formatSupabaseError('Failed to load recurring occurrences to update', occErr);
+    }
+
+    const toRemoveIds: string[] = [];
+    const toUpdateIds: string[] = [];
+
+    for (const row of (occRows ?? []) as FlexibleTaskRow[]) {
+      const occDate = row.recurrence_occurrence_date ?? row.date;
+      const matchesSchedule =
+        occDate >= updatedSeries.startDate &&
+        (!updatedSeries.endDate || occDate <= updatedSeries.endDate) &&
+        weekdaySet.has(getDay(parseISO(occDate)));
+
+      if (row.date >= fromDate && !matchesSchedule && !row.recurrence_customized) {
+        toRemoveIds.push(row.id);
+      } else {
+        toUpdateIds.push(row.id);
+      }
+    }
+
+    if (toRemoveIds.length > 0) {
+      const { error: delErr } = await this.client
+        .from('flexible_tasks')
+        .delete()
+        .eq('user_id', this.userId)
+        .in('id', toRemoveIds);
+      if (delErr) {
+        throw formatSupabaseError('Failed to clean up unmatching future occurrences', delErr);
+      }
+    }
+
+    let updatedTasks: FlexibleTask[] = [];
+    if (toUpdateIds.length > 0) {
+      const { data: updatedRows, error: updErr } = await this.client
+        .from('flexible_tasks')
+        .update({
+          title: updatedSeries.title,
+          category_slug: updatedSeries.category,
+          category_id: categoryId,
+          priority: updatedSeries.priority,
+          estimated_minutes: updatedSeries.estimatedMinutes ?? null,
+          description: updatedSeries.description ?? null,
+          notes: updatedSeries.notes ?? null,
+          reminder_time: updatedSeries.reminderTime ?? null,
+          recurrence_rule: rule,
+        })
+        .eq('user_id', this.userId)
+        .in('id', toUpdateIds)
+        .select('*');
+
+      if (updErr) {
+        throw formatSupabaseError('Failed to update series occurrences', updErr);
+      }
+
+      const decisions = await this.fetchDecisionsForTasks(toUpdateIds);
+      updatedTasks = ((updatedRows ?? []) as FlexibleTaskRow[]).map((r) =>
+        mapFlexibleRow(r, decisions.get(r.id) ?? []),
+      );
+    }
+
+    return {
+      series: updatedSeries,
+      updatedTasks,
+      removedTaskIds: toRemoveIds,
+    };
+  }
+
+  async skipRecurringOccurrence(taskId: string): Promise<FlexibleTask> {
+    const updated = await this.update(taskId, { status: 'skipped' });
+    return updated as FlexibleTask;
+  }
+
+  async stopRecurringSeries(
+    seriesId: string,
+    options: { deleteFutureIncomplete?: boolean; fromDate: ISODateString },
+  ): Promise<SeriesStopResult> {
+    const { error: stopErr } = await this.client
+      .from('recurring_task_series')
+      .update({ is_active: false })
+      .eq('user_id', this.userId)
+      .eq('id', seriesId);
+
+    if (stopErr) {
+      throw formatSupabaseError('Failed to stop recurring series', stopErr);
+    }
+
+    const removedTaskIds: string[] = [];
+    if (options.deleteFutureIncomplete) {
+      const { data: deleted, error: delErr } = await this.client
+        .from('flexible_tasks')
+        .delete()
+        .eq('user_id', this.userId)
+        .eq('recurrence_series_id', seriesId)
+        .eq('status', 'active')
+        .eq('completed', false)
+        .gte('date', options.fromDate)
+        .select('id');
+
+      if (delErr) {
+        throw formatSupabaseError('Failed to remove future occurrences', delErr);
+      }
+      for (const row of deleted ?? []) {
+        removedTaskIds.push(row.id as string);
+      }
+    }
+
+    return { removedTaskIds };
+  }
+
+  async deleteRecurringSeries(
+    seriesId: string,
+    options: { deleteFutureIncomplete?: boolean; fromDate: ISODateString },
+  ): Promise<SeriesStopResult> {
+    const res = await this.stopRecurringSeries(seriesId, options);
+
+    const { error: delSeriesErr } = await this.client
+      .from('recurring_task_series')
+      .delete()
+      .eq('user_id', this.userId)
+      .eq('id', seriesId);
+
+    if (delSeriesErr) {
+      throw formatSupabaseError('Failed to delete recurring series', delSeriesErr);
+    }
+
+    return res;
+  }
+
   subscribe(onRemoteChange: () => void): () => void {
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -768,6 +1227,11 @@ export class SupabaseActivityRepository implements ActivityRepository {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'daily_notes', filter },
+        triggerSync,
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'recurring_task_series', filter },
         triggerSync,
       )
       .subscribe();

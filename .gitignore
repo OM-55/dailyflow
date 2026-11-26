@@ -5,3 +5,10 @@ dev-dist
 .env.local
 *.local
 .DS_Store
+
+# Never commit database backups or dumps
+backups/
+*.dump
+*.backup
+*.bak.sql
+*.bak.json

@@ -35,6 +35,7 @@ import type {
   FlexibleTask,
   ISODateString,
 } from '@/types/activity';
+import type { Category } from '@/types/category';
 import type { DayRange } from '@/types/calendar';
 import { toISODate } from './dateUtils';
 import { DAY_DROP_PREFIX, DayColumn } from './DayColumn';
@@ -169,6 +170,7 @@ export interface CalendarGridProps {
   startDate: Date;
   dayRange: DayRange;
   activities: Activity[];
+  categories?: readonly Category[];
   dailyNotes: Record<ISODateString, DailyNote>;
   onSelectActivity: (activity: Activity) => void;
   onToggleComplete: (activity: Activity) => void;
@@ -188,6 +190,7 @@ export function CalendarGrid({
   startDate,
   dayRange,
   activities,
+  categories,
   dailyNotes,
   onSelectActivity,
   onToggleComplete,
@@ -448,6 +451,7 @@ export function CalendarGrid({
               showMonthTag={index === 0 || crossesMonth}
               scheduled={partition.scheduled}
               flexible={partition.flexible}
+              categories={categories}
               stats={stats}
               dailyNote={dailyNotes[iso]}
               isDragActive={Boolean(activeTaskId)}
@@ -466,6 +470,7 @@ export function CalendarGrid({
           <div className="pointer-events-none w-[260px] max-w-[85vw]">
             <FlexibleTaskItem
               task={activeTask}
+              categories={categories}
               compact={dayRange === 7}
               isOverlay
             />

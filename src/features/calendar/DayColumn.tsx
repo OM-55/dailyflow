@@ -14,6 +14,7 @@ import type {
   ISODateString,
   ScheduledEvent,
 } from '@/types/activity';
+import type { Category } from '@/types/category';
 import type { DayRange } from '@/types/calendar';
 import { toISODate } from './dateUtils';
 
@@ -31,6 +32,7 @@ export interface DayColumnProps {
   showMonthTag: boolean;
   scheduled: ScheduledEvent[];
   flexible: FlexibleTask[];
+  categories?: readonly Category[];
   stats: DayCompletionStats;
   dailyNote?: DailyNote;
   isDragActive: boolean;
@@ -49,6 +51,7 @@ export function DayColumn({
   showMonthTag,
   scheduled,
   flexible,
+  categories,
   stats,
   dailyNote,
   isDragActive,
@@ -202,6 +205,7 @@ export function DayColumn({
                 <ScheduledEventItem
                   key={event.id}
                   event={event}
+                  categories={categories}
                   compact={isCompact}
                   onSelect={onSelectActivity}
                   onToggleComplete={onToggleComplete}
@@ -261,6 +265,7 @@ export function DayColumn({
                   <SortableFlexibleTask
                     key={task.id}
                     task={task}
+                    categories={categories}
                     compact={isCompact}
                     onSelect={onSelectActivity}
                     onToggleComplete={onToggleComplete}

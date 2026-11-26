@@ -1,16 +1,26 @@
 export type ActivityKind = 'scheduled' | 'flexible';
 
-export type CategoryId = 'study' | 'work' | 'health' | 'personal' | 'errands' | 'other';
+/**
+ * Category slug (default slugs: study, work, health, personal, errands, entertainment, other;
+ * plus any user-created custom category slug).
+ */
+export type CategoryId = string;
 
 export type TaskPriority = 'low' | 'medium' | 'high';
 
-export type FlexibleTaskStatus = 'active' | 'discarded';
+export type FlexibleTaskStatus = 'active' | 'discarded' | 'skipped';
+
+/** 0=Sunday, 1=Monday, 2=Tuesday, 3=Wednesday, 4=Thursday, 5=Friday, 6=Saturday */
+export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export type RolloverDecisionAction =
+  | 'move_today'
   | 'move_tomorrow'
   | 'move_custom'
   | 'keep_original'
   | 'discard';
+
+export type RecurrenceEditScope = 'this_occurrence' | 'future_occurrences' | 'all_incomplete';
 
 /** ISO calendar date formatted as YYYY-MM-DD to avoid timezone shifts. */
 export type ISODateString = string;
@@ -24,6 +34,33 @@ export interface RolloverDecision {
   reviewedOnDate: ISODateString;
   fromDate: ISODateString;
   toDate?: ISODateString;
+}
+
+export interface RecurrenceConfig {
+  weekdays: Weekday[];
+  startDate: ISODateString;
+  endDate?: ISODateString;
+}
+
+/**
+ * Persisted recurring template for optional recurring Flexible Tasks.
+ * Individual occurrences are materialized as independent FlexibleTask records.
+ */
+export interface RecurringTaskSeries {
+  id: string;
+  title: string;
+  category: CategoryId;
+  priority: TaskPriority;
+  estimatedMinutes?: number;
+  description?: string;
+  notes?: string;
+  reminderTime?: TimeString;
+  weekdays: Weekday[];
+  startDate: ISODateString;
+  endDate?: ISODateString;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 interface BaseActivity {
@@ -53,6 +90,7 @@ export interface ScheduledEvent extends BaseActivity {
 /**
  * Date-bound activity without a fixed start time.
  * Optional duration represents effort estimate only — never a scheduled slot.
+ * May optionally belong to a RecurringTaskSeries while behaving independently.
  */
 export interface FlexibleTask extends BaseActivity {
   kind: 'flexible';
@@ -65,6 +103,10 @@ export interface FlexibleTask extends BaseActivity {
   originalDate?: ISODateString;
   rolloverHistory: RolloverDecision[];
   lastRolloverDecision?: RolloverDecision;
+  recurrenceSeriesId?: string;
+  recurrenceOccurrenceDate?: ISODateString;
+  recurrenceRule?: string;
+  recurrenceCustomized?: boolean;
 }
 
 export type Activity = ScheduledEvent | FlexibleTask;
@@ -100,6 +142,7 @@ export interface CreateFlexibleTaskInput {
   reminderTime?: TimeString;
   completed?: boolean;
   position?: number;
+  recurrence?: RecurrenceConfig;
 }
 
 export type CreateActivityInput = CreateScheduledEventInput | CreateFlexibleTaskInput;
@@ -128,9 +171,24 @@ export interface UpdateFlexibleTaskInput {
   completed?: boolean;
   status?: FlexibleTaskStatus;
   position?: number;
+  recurrenceCustomized?: boolean;
 }
 
 export type UpdateActivityInput = UpdateScheduledEventInput & UpdateFlexibleTaskInput;
+
+export interface UpdateRecurringSeriesInput {
+  title?: string;
+  category?: CategoryId;
+  priority?: TaskPriority;
+  estimatedMinutes?: number;
+  description?: string;
+  notes?: string;
+  reminderTime?: TimeString;
+  weekdays?: Weekday[];
+  startDate?: ISODateString;
+  endDate?: ISODateString | null;
+  isActive?: boolean;
+}
 
 export interface ApplyRolloverInput {
   action: RolloverDecisionAction;

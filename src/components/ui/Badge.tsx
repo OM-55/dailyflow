@@ -1,27 +1,40 @@
 import type { HTMLAttributes } from 'react';
-import { CATEGORIES } from '@/lib/categories';
+import { getColorPalette, resolveCategoryDisplay } from '@/lib/categories';
 import { cn } from '@/lib/cn';
 import type { CategoryId } from '@/types/activity';
+import type { Category, CategoryColorToken } from '@/types/category';
 
 type BadgeTone = 'neutral' | 'accent';
 
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   tone?: BadgeTone;
   category?: CategoryId;
+  categoryColor?: CategoryColorToken;
+  categories?: readonly Category[];
   showDot?: boolean;
 }
 
 export function Badge({
   tone = 'neutral',
   category,
+  categoryColor,
+  categories,
   showDot = false,
   className,
   style,
   children,
   ...props
 }: BadgeProps) {
-  if (category) {
-    const meta = CATEGORIES[category];
+  if (category || categoryColor) {
+    const resolved = category
+      ? resolveCategoryDisplay(category, categories)
+      : null;
+    const palette = categoryColor
+      ? getColorPalette(categoryColor)
+      : resolved
+        ? getColorPalette(resolved.colorToken)
+        : getColorPalette('other');
+
     return (
       <span
         className={cn(
@@ -29,9 +42,9 @@ export function Badge({
           className,
         )}
         style={{
-          backgroundColor: meta.bgVar,
-          borderColor: meta.borderVar,
-          color: meta.textVar,
+          backgroundColor: palette.bgVar,
+          borderColor: palette.borderVar,
+          color: palette.textVar,
           ...style,
         }}
         {...props}
@@ -39,11 +52,11 @@ export function Badge({
         {showDot && (
           <span
             className="h-1.5 w-1.5 rounded-full shrink-0"
-            style={{ backgroundColor: meta.dotVar }}
+            style={{ backgroundColor: palette.dotVar }}
             aria-hidden="true"
           />
         )}
-        {children ?? meta.label}
+        {children ?? resolved?.label ?? palette.name}
       </span>
     );
   }

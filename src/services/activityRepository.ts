@@ -2,11 +2,24 @@ import type {
   Activity,
   ApplyRolloverInput,
   CreateActivityInput,
+  CreateFlexibleTaskInput,
   DailyNote,
   FlexibleTask,
   ISODateString,
+  RecurringTaskSeries,
   UpdateActivityInput,
+  UpdateRecurringSeriesInput,
 } from '@/types/activity';
+
+export interface SeriesUpdateResult {
+  series: RecurringTaskSeries;
+  updatedTasks: FlexibleTask[];
+  removedTaskIds: string[];
+}
+
+export interface SeriesStopResult {
+  removedTaskIds: string[];
+}
 
 /**
  * Storage-agnostic repository contract.
@@ -28,6 +41,34 @@ export interface ActivityRepository {
   ): Promise<FlexibleTask[]>;
   listDailyNotes(): Promise<Record<ISODateString, DailyNote>>;
   saveDailyNote(date: ISODateString, content: string): Promise<DailyNote | null>;
+
+  // M7.1 Optional Recurring Flexible Tasks
+  listRecurringSeries(): Promise<RecurringTaskSeries[]>;
+  createRecurringSeries(
+    input: CreateFlexibleTaskInput,
+    windowStart: ISODateString,
+    windowEnd: ISODateString,
+  ): Promise<{ series: RecurringTaskSeries; createdOccurrences: FlexibleTask[] }>;
+  ensureRecurringOccurrences(
+    windowStart: ISODateString,
+    windowEnd: ISODateString,
+  ): Promise<FlexibleTask[]>;
+  updateRecurringSeries(
+    seriesId: string,
+    patch: UpdateRecurringSeriesInput,
+    scope: 'future_occurrences' | 'all_incomplete',
+    fromDate: ISODateString,
+  ): Promise<SeriesUpdateResult>;
+  skipRecurringOccurrence(taskId: string): Promise<FlexibleTask>;
+  stopRecurringSeries(
+    seriesId: string,
+    options: { deleteFutureIncomplete?: boolean; fromDate: ISODateString },
+  ): Promise<SeriesStopResult>;
+  deleteRecurringSeries(
+    seriesId: string,
+    options: { deleteFutureIncomplete?: boolean; fromDate: ISODateString },
+  ): Promise<SeriesStopResult>;
+
   /** Optional real-time subscription for multi-device synchronization. */
   subscribe?(onRemoteChange: () => void): () => void;
 }

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { format, isSameDay } from 'date-fns';
 import {
   Calendar as CalendarIcon,
@@ -10,6 +11,7 @@ import {
   Moon,
   Plus,
   RotateCcw,
+  Settings,
   Sun,
 } from 'lucide-react';
 import { Button, SegmentedControl } from '@/components/ui';
@@ -195,6 +197,14 @@ export function CalendarHeader({
             >
               <CalendarIcon className="h-4 w-4" />
             </Button>
+            <Link
+              to="/app/settings"
+              aria-label="Settings and categories"
+              title="Settings & Categories"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-[var(--df-radius-sm)] border border-border-subtle bg-surface text-ink-primary shadow-[var(--df-shadow-xs)] hover:bg-surface-muted transition-colors"
+            >
+              <Settings className="h-4 w-4" />
+            </Link>
             <Button
               variant="secondary"
               size="icon"

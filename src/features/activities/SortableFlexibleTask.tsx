@@ -4,10 +4,12 @@ import { CSS } from '@dnd-kit/utilities';
 import { GripVertical } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import type { FlexibleTask } from '@/types/activity';
+import type { Category } from '@/types/category';
 import { FlexibleTaskItem } from './ActivityCards';
 
 export interface SortableFlexibleTaskProps {
   task: FlexibleTask;
+  categories?: readonly Category[];
   compact?: boolean;
   onSelect: (task: FlexibleTask) => void;
   onToggleComplete: (task: FlexibleTask) => void;
@@ -21,6 +23,7 @@ export interface SortableFlexibleTaskProps {
  */
 export function SortableFlexibleTask({
   task,
+  categories,
   compact = false,
   onSelect,
   onToggleComplete,
@@ -86,6 +89,7 @@ export function SortableFlexibleTask({
     >
       <FlexibleTaskItem
         task={task}
+        categories={categories}
         compact={compact}
         onSelect={onSelect}
         onToggleComplete={onToggleComplete}

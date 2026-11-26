@@ -8,16 +8,18 @@ import {
   LogOut,
   Monitor,
   Moon,
+  Settings,
   Sun,
 } from 'lucide-react';
 import { Badge, Button, Card } from '@/components/ui';
-import { CATEGORY_LIST } from '@/lib/categories';
 import type { CalendarNavigationState } from '@/features/calendar/useCalendarState';
+import type { Category } from '@/types/category';
 import type { ThemePreference } from '@/types/calendar';
 import { MiniCalendar } from './MiniCalendar';
 
 export interface SidebarProps {
   calendar: CalendarNavigationState;
+  categories: readonly Category[];
   userEmail?: string | null;
   isCloudMode?: boolean;
   isOnline?: boolean;
@@ -30,6 +32,7 @@ export interface SidebarProps {
 
 export function Sidebar({
   calendar,
+  categories,
   userEmail,
   isCloudMode = false,
   isOnline = true,
@@ -105,14 +108,24 @@ export function Sidebar({
             </div>
           </Card>
 
-          {/* Category Color Legend */}
+          {/* Dynamic Category Color Legend + Manage Link */}
           <div className="space-y-2 px-1">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
-              Categories
-            </h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                Categories
+              </h3>
+              <Link
+                to="/app/settings"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-accent-text hover:bg-accent-soft transition-colors"
+                title="Manage categories and settings"
+              >
+                <Settings className="h-3 w-3" />
+                <span>Manage</span>
+              </Link>
+            </div>
             <div className="flex flex-wrap gap-1.5">
-              {CATEGORY_LIST.map((cat) => (
-                <Badge key={cat.id} category={cat.id} showDot>
+              {categories.map((cat) => (
+                <Badge key={cat.id} categoryColor={cat.colorToken} showDot>
                   {cat.label}
                 </Badge>
               ))}

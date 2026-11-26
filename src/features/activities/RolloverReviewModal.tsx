@@ -6,24 +6,26 @@ import {
   CheckCircle2,
   Clock,
   Pin,
+  Repeat,
   RotateCcw,
   Trash2,
   X,
 } from 'lucide-react';
 import { Badge, Button, Card } from '@/components/ui';
-import { CATEGORIES, formatDuration } from '@/lib/categories';
+import { formatDuration, resolveCategoryDisplay } from '@/lib/categories';
 import { PRIORITIES } from '@/lib/priorities';
 import type {
   FlexibleTask,
   ISODateString,
   RolloverDecisionAction,
 } from '@/types/activity';
-import { getTomorrowISO } from './rolloverLogic';
+import type { Category } from '@/types/category';
 
 export interface RolloverReviewModalProps {
   open: boolean;
   todayIso: ISODateString;
   tasks: FlexibleTask[];
+  categories?: readonly Category[];
   onResolve: (
     taskId: string,
     action: RolloverDecisionAction,
@@ -36,6 +38,7 @@ export function RolloverReviewModal({
   open,
   todayIso,
   tasks,
+  categories,
   onResolve,
   onClose,
 }: RolloverReviewModalProps) {
@@ -44,8 +47,7 @@ export function RolloverReviewModal({
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const tomorrowIso = getTomorrowISO(todayIso);
-  const tomorrowLabel = format(parseISO(tomorrowIso), 'MMM d');
+  const todayLabel = format(parseISO(todayIso), 'MMM d');
 
   useEffect(() => {
     if (!open) return;
@@ -144,7 +146,7 @@ export function RolloverReviewModal({
             </div>
           ) : (
             tasks.map((task) => {
-              const cat = CATEGORIES[task.category] ?? CATEGORIES.other;
+              const cat = resolveCategoryDisplay(task.category, categories);
               const priority = PRIORITIES[task.priority] ?? PRIORITIES.medium;
               const duration = formatDuration(task.estimatedMinutes);
               const originalLabel = format(parseISO(task.date), 'EEE, MMM d');
@@ -160,9 +162,19 @@ export function RolloverReviewModal({
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="space-y-1 min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-ink-primary leading-snug">
-                        {task.title}
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-sm font-semibold text-ink-primary leading-snug">
+                          {task.title}
+                        </p>
+                        {task.recurrenceSeriesId && (
+                          <span
+                            className="inline-flex items-center gap-0.5 rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] font-medium text-accent-text"
+                            title="Recurring flexible task occurrence"
+                          >
+                            <Repeat className="h-2.5 w-2.5" />
+                          </span>
+                        )}
+                      </div>
 
                       <div className="flex flex-wrap items-center gap-2 text-xs">
                         <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2 py-0.5 text-[11px] font-medium text-ink-secondary">
@@ -205,16 +217,16 @@ export function RolloverReviewModal({
                     </div>
                   </div>
 
-                  {/* Four Explicit Rollover Decisions */}
+                  {/* Four Explicit Rollover Decisions (M7.1: Move to Today) */}
                   <div className="flex flex-wrap items-center gap-2 border-t border-border-subtle pt-3">
                     <Button
                       variant="primary"
                       size="sm"
                       disabled={isBusy}
-                      onClick={() => handleAction(task.id, 'move_tomorrow')}
+                      onClick={() => handleAction(task.id, 'move_today')}
                     >
                       <ArrowRight className="h-3.5 w-3.5" />
-                      <span>Move to Tomorrow ({tomorrowLabel})</span>
+                      <span>Move to Today ({todayLabel})</span>
                     </Button>
 
                     <Button

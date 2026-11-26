@@ -14,8 +14,8 @@ import type {
  * Rules:
  * - Scheduled events are NEVER included.
  * - Completed tasks are NEVER included.
- * - Discarded tasks are NEVER included.
- * - Only flexible tasks strictly before `today` are considered.
+ * - Discarded and skipped tasks are NEVER included.
+ * - Only active flexible tasks strictly before `today` are considered.
  * - Once a user records `keep_original` for a task on its date (or reviewed it today),
  *   the app does not repeatedly ask about it.
  */
@@ -41,7 +41,12 @@ export function isEligibleForRollover(activity: Activity, today: ISODateString):
 
 /**
  * Pure transition for applying a user's manual rollover decision to a flexible task.
- * Never duplicates tasks; preserves title, duration, category, priority, notes, and history.
+ *
+ * M7.1 Fix:
+ * - `move_today` ALWAYS moves an overdue unfinished flexible task to `input.today`
+ *   (the actual current local YYYY-MM-DD date), NEVER `originalDate + 1` or `today + 1`.
+ * - Preserves title, duration, category, priority, notes, recurrence links, originalDate & history.
+ * - Never duplicates tasks.
  */
 export function applyRolloverDecisionToTask(
   task: FlexibleTask,
@@ -53,7 +58,11 @@ export function applyRolloverDecisionToTask(
   let nextStatus = task.status;
   let originalDate = task.originalDate;
 
-  if (input.action === 'move_tomorrow') {
+  if (input.action === 'move_today') {
+    nextDate = input.today;
+    originalDate = task.originalDate ?? task.date;
+  } else if (input.action === 'move_tomorrow') {
+    // Backward-compatible fallback only; UI emits `move_today`
     nextDate = format(addDays(parseISO(input.today), 1), 'yyyy-MM-dd');
     originalDate = task.originalDate ?? task.date;
   } else if (input.action === 'move_custom') {
@@ -103,7 +112,7 @@ export interface DayCompletionStats {
 /**
  * Partitions a day's activities cleanly:
  * - Scheduled events sorted chronologically by startTime, then endTime.
- * - Active flexible tasks sorted by position (excluding discarded tasks).
+ * - Active flexible tasks sorted by position (excluding discarded & skipped tasks).
  */
 export function partitionDayActivities(
   activities: Activity[],
@@ -146,8 +155,4 @@ export function computeDayStats(partition: DayActivitiesPartition): DayCompletio
     scheduledTotal,
     scheduledCompleted,
   };
-}
-
-export function getTomorrowISO(today: ISODateString): ISODateString {
-  return format(addDays(parseISO(today), 1), 'yyyy-MM-dd');
 }
