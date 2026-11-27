@@ -112,7 +112,9 @@ export class LocalStorageActivityRepository implements ActivityRepository {
         location: input.location?.trim() || undefined,
         description: input.description?.trim() || undefined,
         reminderMinutes: input.reminderMinutes,
+        reminderTime: input.reminderTime || undefined,
         completed: input.completed ?? false,
+        completedAt: input.completed ? nowIso : undefined,
         createdAt: nowIso,
         updatedAt: nowIso,
       };
@@ -187,7 +189,15 @@ export class LocalStorageActivityRepository implements ActivityRepository {
             : existing.description,
         reminderMinutes:
           'reminderMinutes' in patch ? patch.reminderMinutes : existing.reminderMinutes,
+        reminderTime:
+          'reminderTime' in patch ? patch.reminderTime || undefined : existing.reminderTime,
         completed: patch.completed ?? existing.completed,
+        completedAt:
+          patch.completed !== undefined
+            ? patch.completed
+              ? (patch.completedAt ?? existing.completedAt ?? nowIso)
+              : undefined
+            : existing.completedAt,
         updatedAt: nowIso,
       };
     } else {
@@ -212,6 +222,12 @@ export class LocalStorageActivityRepository implements ActivityRepository {
         reminderTime:
           'reminderTime' in patch ? patch.reminderTime || undefined : existing.reminderTime,
         completed: patch.completed ?? existing.completed,
+        completedAt:
+          patch.completed !== undefined
+            ? patch.completed
+              ? (patch.completedAt ?? existing.completedAt ?? nowIso)
+              : undefined
+            : existing.completedAt,
         status: patch.status ?? existing.status,
         position: patch.position ?? existing.position,
         recurrenceCustomized:

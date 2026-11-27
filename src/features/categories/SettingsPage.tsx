@@ -16,8 +16,11 @@ import {
   X,
 } from 'lucide-react';
 import { Badge, Button, Card } from '@/components/ui';
+import { NotificationsSettingsSection } from '@/features/notifications/NotificationsSettingsSection';
+import type { NotificationsState } from '@/features/notifications/useNotifications';
 import { CATEGORY_COLOR_LIST, getColorPalette } from '@/lib/categories';
 import { cn } from '@/lib/cn';
+import type { Activity } from '@/types/activity';
 import type {
   Category,
   CategoryColorToken,
@@ -28,6 +31,8 @@ import type { CategoriesState } from './useCategories';
 
 export interface SettingsPageProps {
   categoriesState: CategoriesState;
+  notificationsState?: NotificationsState;
+  activities?: readonly Activity[];
   theme: ThemeMode;
   themePreference: ThemePreference;
   onToggleTheme: () => void;
@@ -37,6 +42,8 @@ export interface SettingsPageProps {
 
 export function SettingsPage({
   categoriesState,
+  notificationsState,
+  activities,
   theme,
   themePreference,
   onToggleTheme,
@@ -182,6 +189,14 @@ export function SettingsPage({
       </header>
 
       <main className="mx-auto w-full max-w-4xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+        {/* Notifications & Reminders Section (M7.2) */}
+        {notificationsState && (
+          <NotificationsSettingsSection
+            notifications={notificationsState}
+            activities={activities}
+          />
+        )}
+
         {/* Category Management Section */}
         <section aria-labelledby="categories-settings-heading" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">

@@ -13,6 +13,7 @@ import {
   formatScheduledTimeRange,
   isOvernightScheduledEvent,
 } from '@/features/calendar/timeUtils';
+import { formatScheduledReminderSummary } from '@/features/notifications/reminderLogic';
 import { formatDuration, resolveCategoryDisplay } from '@/lib/categories';
 import { cn } from '@/lib/cn';
 import { PRIORITIES } from '@/lib/priorities';
@@ -91,11 +92,14 @@ export function ScheduledEventItem({
             >
               {timeRangeLabel}
             </span>
-            {event.reminderMinutes !== undefined && (
+            {(event.reminderMinutes !== undefined || Boolean(event.reminderTime)) && (
               <Bell
                 className="h-3 w-3 shrink-0 opacity-75"
                 style={{ color: cat.textVar }}
-                aria-label={`Reminder ${event.reminderMinutes}m before`}
+                aria-label={formatScheduledReminderSummary(
+                  event.reminderMinutes,
+                  event.reminderTime,
+                )}
               />
             )}
           </div>

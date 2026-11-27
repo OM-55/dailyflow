@@ -109,10 +109,22 @@ export interface DayCompletionStats {
   scheduledCompleted: number;
 }
 
+function compareCompletionSequence(
+  a: { completedAt?: string; updatedAt: string },
+  b: { completedAt?: string; updatedAt: string },
+): number {
+  const aKey = a.completedAt ?? a.updatedAt;
+  const bKey = b.completedAt ?? b.updatedAt;
+  return aKey.localeCompare(bKey);
+}
+
 /**
  * Partitions a day's activities cleanly:
- * - Scheduled events sorted chronologically by startTime, then endTime.
- * - Active flexible tasks sorted by position (excluding discarded & skipped tasks).
+ * - Scheduled events: unchecked first (chronological by startTime, then endTime),
+ *   completed automatically moved to the bottom in stable completion sequence.
+ * - Active flexible tasks: unchecked first (sorted by position),
+ *   completed automatically moved to the bottom in stable completion sequence.
+ * - Applied independently per calendar date without mutating task metadata.
  */
 export function partitionDayActivities(
   activities: Activity[],
@@ -131,11 +143,27 @@ export function partitionDayActivities(
   }
 
   scheduled.sort((a, b) => {
+    if (a.completed !== b.completed) {
+      return a.completed ? 1 : -1;
+    }
+    if (a.completed && b.completed) {
+      const seq = compareCompletionSequence(a, b);
+      if (seq !== 0) return seq;
+    }
     const startCmp = a.startTime.localeCompare(b.startTime);
     return startCmp !== 0 ? startCmp : a.endTime.localeCompare(b.endTime);
   });
 
-  flexible.sort((a, b) => a.position - b.position);
+  flexible.sort((a, b) => {
+    if (a.completed !== b.completed) {
+      return a.completed ? 1 : -1;
+    }
+    if (a.completed && b.completed) {
+      const seq = compareCompletionSequence(a, b);
+      if (seq !== 0) return seq;
+    }
+    return a.position - b.position;
+  });
 
   return { scheduled, flexible };
 }

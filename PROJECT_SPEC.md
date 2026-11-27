@@ -315,3 +315,20 @@ Before M7.1 and every subsequent schema change, DailyFlow enforces strict Free-p
 6. **Smart Automatic End-Time Adjustment (`timeUtils.ts`, `ActivityModal.tsx`):**
    - Defaults to a 60-minute duration and shifts `endTime` whenever `startTime` changes, preserving exact minutes and midnight transitions.
    - Remembers manually edited durations (e.g., 2h or 3h) so subsequent `startTime` edits maintain the user's chosen duration.
+
+
+---
+
+## 14. M7.2 Architecture — Smart Reminders, Web Push Notifications & Completed-Task Ordering
+
+1. **Automatic Completed-Task Ordering (`rolloverLogic.ts`, `005_m7_2_notifications_and_completion.sql`):**
+   - Adds `completed_at timestamptz` (maintained by DB triggers + optimistic UI updates) to `scheduled_events` and `flexible_tasks`.
+   - `partitionDayActivities` independently sorts each date's Scheduled Events and Flexible Tasks so unchecked items always appear first (preserving chronological / manual position order) and completed items automatically move to the bottom in stable completion sequence (`completedAt` ascending). Unchecking returns the item to the unchecked section without altering dates, times, or recurrence rules.
+2. **Scheduled, Flexible & Recurring Reminders (`ActivityModal.tsx`, `reminderLogic.ts`):**
+   - Scheduled events support No reminder, At event time (`0`), 5/10/15/30/60 min before, and Custom clock time (`reminder_time`), pre-populated from per-user Settings defaults and compatible with overnight events.
+   - Flexible tasks & M7.1 recurring occurrences support quick presets (`09:00 AM`, `12:00 PM`, `06:00 PM`) and custom times without converting tasks into scheduled slots.
+3. **Web Push, Snooze, Daily Agenda & Multi-User Isolation (`src/sw.ts`, `supabase/functions/*`, `NotificationsSettingsSection.tsx`, `useNotifications.ts`):**
+   - Custom Workbox `injectManifest` Service Worker (`src/sw.ts`) handles Web Push `push` and `notificationclick` (deep-link open + background snooze action) while keeping Supabase API calls `NetworkOnly`.
+   - Four per-user RLS tables (`notification_preferences`, `push_subscriptions` with `register_push_subscription` account-switch claim RPC, `notification_snoozes` with auto-cancel triggers on complete/skip/delete, and `notification_deliveries` with `UNIQUE(user_id, idempotency_key)` duplicate prevention).
+   - Free-plan server-side delivery via Supabase Edge Functions (`send-reminders`, `snooze-action`) + `pg_cron`/`pg_net` 1-minute schedule (`supabase/PUSH_NOTIFICATIONS_SETUP.md`), paired with a foreground in-app reminder + snooze toast (`InAppReminderToast.tsx`) sharing the same idempotency keys.
+   - Sign-out unsubscribes and deletes the browser endpoint for the outgoing user so shared devices never cross-deliver notifications between accounts.

@@ -304,17 +304,37 @@ export function useActivities(
 
   const toggleActivityComplete = useCallback(
     async (activity: Activity) => {
+      const nextCompleted = !activity.completed;
+      const optimisticCompletedAt = nextCompleted ? new Date().toISOString() : undefined;
+
+      // Optimistic immediate UI update so completed tasks move to the bottom instantly
+      setActivities((prev) =>
+        prev.map((item) =>
+          item.id === activity.id
+            ? {
+                ...item,
+                completed: nextCompleted,
+                completedAt: optimisticCompletedAt,
+              }
+            : item,
+        ),
+      );
+
       try {
         await runMutation(async () => {
           const updated = await repository.update(activity.id, {
-            completed: !activity.completed,
+            completed: nextCompleted,
+            completedAt: optimisticCompletedAt ?? null,
           });
           setActivities((prev) =>
             prev.map((item) => (item.id === activity.id ? updated : item)),
           );
         });
       } catch {
-        // Error surfaced cleanly via syncError banner
+        // Roll back optimistic state cleanly if cloud write fails
+        setActivities((prev) =>
+          prev.map((item) => (item.id === activity.id ? activity : item)),
+        );
       }
     },
     [repository, runMutation],

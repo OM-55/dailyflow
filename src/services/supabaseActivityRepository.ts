@@ -48,7 +48,9 @@ interface ScheduledEventRow {
   location: string | null;
   description: string | null;
   reminder_minutes: number | null;
+  reminder_time?: string | null;
   completed: boolean;
+  completed_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -66,6 +68,7 @@ interface FlexibleTaskRow {
   notes: string | null;
   reminder_time: string | null;
   completed: boolean;
+  completed_at?: string | null;
   status: FlexibleTaskStatus;
   position: number;
   original_date: string | null;
@@ -128,7 +131,9 @@ function mapScheduledRow(row: ScheduledEventRow): ScheduledEvent {
     location: row.location ?? undefined,
     description: row.description ?? undefined,
     reminderMinutes: row.reminder_minutes ?? undefined,
+    reminderTime: row.reminder_time ?? undefined,
     completed: row.completed,
+    completedAt: row.completed_at ?? undefined,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -163,6 +168,7 @@ function mapFlexibleRow(
     notes: row.notes ?? undefined,
     reminderTime: row.reminder_time ?? undefined,
     completed: row.completed,
+    completedAt: row.completed_at ?? undefined,
     status: row.status,
     position: row.position,
     originalDate: row.original_date ?? undefined,
@@ -410,7 +416,9 @@ export class SupabaseActivityRepository implements ActivityRepository {
           location: input.location?.trim() || null,
           description: input.description?.trim() || null,
           reminder_minutes: input.reminderMinutes ?? null,
+          reminder_time: input.reminderTime || null,
           completed: input.completed ?? false,
+          completed_at: input.completed ? new Date().toISOString() : null,
         })
         .select('*')
         .single();
@@ -526,7 +534,17 @@ export class SupabaseActivityRepository implements ActivityRepository {
       if ('reminderMinutes' in patch) {
         payload.reminder_minutes = patch.reminderMinutes ?? null;
       }
-      if (patch.completed !== undefined) payload.completed = patch.completed;
+      if ('reminderTime' in patch) {
+        payload.reminder_time = patch.reminderTime || null;
+      }
+      if (patch.completed !== undefined) {
+        payload.completed = patch.completed;
+        payload.completed_at = patch.completed
+          ? (patch.completedAt ?? new Date().toISOString())
+          : null;
+      } else if ('completedAt' in patch) {
+        payload.completed_at = patch.completedAt ?? null;
+      }
 
       const { data, error } = await this.client
         .from('scheduled_events')
@@ -559,7 +577,14 @@ export class SupabaseActivityRepository implements ActivityRepository {
     if ('description' in patch) payload.description = patch.description?.trim() || null;
     if ('notes' in patch) payload.notes = patch.notes?.trim() || null;
     if ('reminderTime' in patch) payload.reminder_time = patch.reminderTime || null;
-    if (patch.completed !== undefined) payload.completed = patch.completed;
+    if (patch.completed !== undefined) {
+      payload.completed = patch.completed;
+      payload.completed_at = patch.completed
+        ? (patch.completedAt ?? new Date().toISOString())
+        : null;
+    } else if ('completedAt' in patch) {
+      payload.completed_at = patch.completedAt ?? null;
+    }
     if (patch.status !== undefined) payload.status = patch.status;
     if (patch.position !== undefined) payload.position = patch.position;
     if (patch.recurrenceCustomized !== undefined) {

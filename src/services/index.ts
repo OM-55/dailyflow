@@ -6,6 +6,11 @@ import {
   type CategoryRepository,
 } from './categoryRepository';
 import { LocalStorageActivityRepository } from './localStorageActivityRepository';
+import {
+  LocalStorageNotificationRepository,
+  SupabaseNotificationRepository,
+  type NotificationRepository,
+} from './notificationRepository';
 import { SupabaseActivityRepository } from './supabaseActivityRepository';
 
 export const localActivityRepository: ActivityRepository =
@@ -13,6 +18,9 @@ export const localActivityRepository: ActivityRepository =
 
 export const localCategoryRepository: CategoryRepository =
   new LocalStorageCategoryRepository();
+
+export const localNotificationRepository: NotificationRepository =
+  new LocalStorageNotificationRepository();
 
 /**
  * Resolves the active ActivityRepository for the current session.
@@ -33,11 +41,25 @@ export function createCategoryRepository(userId: string | null): CategoryReposit
   return localCategoryRepository;
 }
 
+export function createNotificationRepository(
+  userId: string | null,
+): NotificationRepository {
+  if (supabase && userId) {
+    return new SupabaseNotificationRepository(supabase, userId);
+  }
+  return localNotificationRepository;
+}
+
 export type { ActivityRepository } from './activityRepository';
 export type { CategoryRepository } from './categoryRepository';
+export type { NotificationRepository } from './notificationRepository';
 export { LocalStorageActivityRepository } from './localStorageActivityRepository';
 export { SupabaseActivityRepository } from './supabaseActivityRepository';
 export {
   LocalStorageCategoryRepository,
   SupabaseCategoryRepository,
 } from './categoryRepository';
+export {
+  LocalStorageNotificationRepository,
+  SupabaseNotificationRepository,
+} from './notificationRepository';

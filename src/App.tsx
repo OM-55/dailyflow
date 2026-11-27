@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from 'react';
-import { startOfDay } from 'date-fns';
-import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { parseISO, startOfDay } from 'date-fns';
+import { Navigate, Route, Routes, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle,
   CalendarDays,
@@ -34,21 +34,33 @@ import {
   migrateLocalDataToCloud,
   type LocalDataSummary,
 } from '@/features/migration/localMigrationService';
+import { InAppReminderToast } from '@/features/notifications/InAppReminderToast';
+import {
+  useNotifications,
+  type NotificationsState,
+} from '@/features/notifications/useNotifications';
 import { PwaPrompts } from '@/features/pwa/PwaPrompts';
 import { usePwa } from '@/features/pwa/usePwa';
 import { MobileCalendarSheet } from '@/features/sidebar/MobileCalendarSheet';
 import { Sidebar } from '@/features/sidebar/Sidebar';
 import { useTheme } from '@/features/theme/useTheme';
 import { supabase } from '@/lib/supabaseClient';
-import { createActivityRepository, createCategoryRepository } from '@/services';
+import {
+  createActivityRepository,
+  createCategoryRepository,
+  createNotificationRepository,
+} from '@/services';
 import type { Activity, ISODateString } from '@/types/activity';
 import type { ThemeMode, ThemePreference } from '@/types/calendar';
+import type { ActiveReminderAlert, SnoozeMinutes } from '@/types/notification';
 
 interface WorkspaceProps {
   userId: string | null;
   userEmail: string | null;
   isCloudMode: boolean;
   categoriesState: CategoriesState;
+  notificationsState: NotificationsState;
+  onActivitiesSync: (activities: Activity[]) => void;
   theme: ThemeMode;
   themePreference: ThemePreference;
   onToggleTheme: () => void;
@@ -63,6 +75,8 @@ function CalendarWorkspace({
   userEmail,
   isCloudMode,
   categoriesState,
+  notificationsState,
+  onActivitiesSync,
   theme,
   themePreference,
   onToggleTheme,
@@ -71,6 +85,7 @@ function CalendarWorkspace({
   onInstallPwa,
   onSignOut,
 }: WorkspaceProps) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [mobileCalendarOpen, setMobileCalendarOpen] = useState(false);
   const [isDragActive, setIsDragActive] = useState(false);
 
@@ -107,10 +122,58 @@ function CalendarWorkspace({
     disabled: activitiesState.isLoading,
   });
 
+  // Keep notification engine & Settings Daily Agenda preview synced with live activities
+  useEffect(() => {
+    onActivitiesSync(activitiesState.activities);
+  }, [activitiesState.activities, onActivitiesSync]);
+
   // Activity create / edit modal state
   const [activityModalOpen, setActivityModalOpen] = useState(false);
   const [activityModalDate, setActivityModalDate] = useState<ISODateString>(todayIso);
   const [editingActivity, setEditingActivity] = useState<Activity | null>(null);
+
+  // Handle deep links from push notification clicks (/app?date=YYYY-MM-DD&activity=ID&snooze=10)
+  useEffect(() => {
+    const paramDate = searchParams.get('date');
+    const paramActivityId = searchParams.get('activity');
+    const paramSnooze = searchParams.get('snooze');
+    if (!paramDate && !paramActivityId) return;
+
+    if (paramDate && /^\d{4}-\d{2}-\d{2}$/.test(paramDate)) {
+      const parsed = parseISO(paramDate);
+      if (!Number.isNaN(parsed.getTime())) {
+        calendar.selectDate(parsed);
+        scrollToDay(paramDate, 'smooth');
+      }
+    }
+
+    if (paramActivityId) {
+      if (activitiesState.isLoading) return;
+      const found = activitiesState.activities.find((a) => a.id === paramActivityId);
+      if (found) {
+        if (paramSnooze && [5, 10, 30, 60].includes(Number(paramSnooze))) {
+          void notificationsState.snoozeActivity(
+            found,
+            Number(paramSnooze) as SnoozeMinutes,
+          );
+        } else {
+          setEditingActivity(found);
+          setActivityModalDate(found.date);
+          setActivityModalOpen(true);
+        }
+      }
+    }
+
+    setSearchParams({}, { replace: true });
+  }, [
+    searchParams,
+    setSearchParams,
+    activitiesState.isLoading,
+    activitiesState.activities,
+    calendar,
+    scrollToDay,
+    notificationsState,
+  ]);
 
   // Manual rollover review modal state
   const [rolloverModalOpen, setRolloverModalOpen] = useState(false);
@@ -389,11 +452,18 @@ function CalendarWorkspace({
         defaultDate={activityModalDate}
         todayIso={todayIso}
         categories={categoriesState.categories}
+        defaultScheduledReminderMinutes={
+          notificationsState.preferences.defaultScheduledReminderMinutes
+        }
+        defaultFlexibleReminderTime={
+          notificationsState.preferences.defaultFlexibleReminderTime
+        }
         editingActivity={editingActivity}
         editingSeries={editingSeries}
         onCreate={activitiesState.createActivity}
         onUpdate={activitiesState.updateActivity}
         onDelete={activitiesState.deleteActivity}
+        onSnoozeActivity={notificationsState.snoozeActivity}
         onUpdateSeries={activitiesState.updateRecurringSeries}
         onSkipOccurrence={activitiesState.skipRecurringOccurrence}
         onStopSeries={activitiesState.stopRecurringSeries}
@@ -453,7 +523,55 @@ export function App() {
   const categoryRepository = useMemo(() => createCategoryRepository(userId), [userId]);
   const categoriesState = useCategories(categoryRepository);
 
+  const [syncedActivities, setSyncedActivities] = useState<Activity[]>([]);
+  const notificationRepository = useMemo(
+    () => createNotificationRepository(userId),
+    [userId],
+  );
+  const notificationsState = useNotifications(
+    userId,
+    notificationRepository,
+    syncedActivities,
+  );
+
+  // Reset synced activities cleanly when user switches accounts
+  useEffect(() => {
+    setSyncedActivities([]);
+  }, [userId]);
+
+  // Listen for Service Worker notification click deep-link navigation
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      const payload = event.data as { type?: string; url?: string } | null;
+      if (payload?.type === 'DAILYFLOW_NAVIGATE' && payload.url) {
+        try {
+          const parsed = new URL(payload.url, window.location.origin);
+          navigate(`${parsed.pathname}${parsed.search}`);
+        } catch {
+          navigate('/app');
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+  }, [navigate]);
+
+  const handleOpenReminderAlert = useCallback(
+    (alert: ActiveReminderAlert) => {
+      const params = new URLSearchParams();
+      if (alert.date) params.set('date', alert.date);
+      if (alert.activityId) params.set('activity', alert.activityId);
+      if (alert.activityKind) params.set('kind', alert.activityKind);
+      navigate(`/app?${params.toString()}`);
+    },
+    [navigate],
+  );
+
   const handleSignOut = async () => {
+    // Unbind browser push endpoint BEFORE signing out so another user on this device
+    // can never receive the previous account's notifications
+    await notificationsState.cleanupOnSignOut();
     await auth.signOut();
     navigate('/login', { replace: true });
   };
@@ -474,6 +592,8 @@ export function App() {
         userEmail={auth.user?.email ?? null}
         isCloudMode={isCloudMode}
         categoriesState={categoriesState}
+        notificationsState={notificationsState}
+        onActivitiesSync={setSyncedActivities}
         theme={themeState.resolvedTheme}
         themePreference={themeState.preference}
         onToggleTheme={themeState.toggleTheme}
@@ -495,6 +615,8 @@ export function App() {
     return (
       <SettingsPage
         categoriesState={categoriesState}
+        notificationsState={notificationsState}
+        activities={syncedActivities}
         theme={themeState.resolvedTheme}
         themePreference={themeState.preference}
         onToggleTheme={themeState.toggleTheme}
@@ -553,6 +675,12 @@ export function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
 
+      <InAppReminderToast
+        alerts={notificationsState.activeAlerts}
+        onSnooze={notificationsState.snoozeAlert}
+        onOpenAlert={handleOpenReminderAlert}
+        onDismiss={notificationsState.dismissAlert}
+      />
       <PwaPrompts pwa={pwa} />
     </>
   );

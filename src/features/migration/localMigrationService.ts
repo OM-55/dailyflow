@@ -169,7 +169,9 @@ export async function migrateLocalDataToCloud(
       location: item.location?.trim() || null,
       description: item.description?.trim() || null,
       reminder_minutes: item.reminderMinutes ?? null,
+      reminder_time: item.reminderTime || null,
       completed: item.completed,
+      completed_at: item.completed ? (item.completedAt ?? item.updatedAt) : null,
       created_at: item.createdAt,
       updated_at: item.updatedAt,
     }));

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getDay, parseISO } from 'date-fns';
 import {
   Ban,
+  Bell,
   CalendarClock,
   CheckCircle2,
   Moon,
@@ -38,6 +39,11 @@ import type {
 } from '@/types/activity';
 import type { Category } from '@/types/category';
 import {
+  FLEXIBLE_REMINDER_PRESETS,
+  SNOOZE_OPTIONS,
+  type SnoozeMinutes,
+} from '@/types/notification';
+import {
   WEEKDAY_OPTIONS,
   formatRecurrenceSummary,
   normalizeWeekdays,
@@ -57,12 +63,14 @@ const DURATION_PRESETS = [
 ];
 
 const REMINDER_OPTIONS = [
-  { label: 'None', value: '' },
+  { label: 'No reminder', value: '' },
+  { label: 'At event time', value: '0' },
   { label: '5 minutes before', value: '5' },
   { label: '10 minutes before', value: '10' },
   { label: '15 minutes before', value: '15' },
   { label: '30 minutes before', value: '30' },
   { label: '1 hour before', value: '60' },
+  { label: 'Custom reminder time', value: 'custom' },
 ];
 
 const WEEKDAY_QUICK_SETS: Array<{ label: string; days: Weekday[] }> = [
@@ -76,11 +84,14 @@ export interface ActivityModalProps {
   defaultDate: ISODateString;
   todayIso: ISODateString;
   categories: readonly Category[];
+  defaultScheduledReminderMinutes?: number | null;
+  defaultFlexibleReminderTime?: string | null;
   editingActivity: Activity | null;
   editingSeries?: RecurringTaskSeries | null;
   onCreate: (input: CreateActivityInput) => Promise<unknown>;
   onUpdate: (id: string, patch: UpdateActivityInput) => Promise<unknown>;
   onDelete: (id: string) => Promise<void>;
+  onSnoozeActivity?: (activity: Activity, minutes: SnoozeMinutes) => Promise<void>;
   onUpdateSeries: (
     seriesId: string,
     patch: UpdateRecurringSeriesInput,
@@ -106,11 +117,14 @@ export function ActivityModal({
   defaultDate,
   todayIso,
   categories,
+  defaultScheduledReminderMinutes = 15,
+  defaultFlexibleReminderTime = null,
   editingActivity,
   editingSeries,
   onCreate,
   onUpdate,
   onDelete,
+  onSnoozeActivity,
   onUpdateSeries,
   onSkipOccurrence,
   onStopSeries,
@@ -143,6 +157,8 @@ export function ActivityModal({
   >('same_day');
   const [location, setLocation] = useState('');
   const [reminderMinutes, setReminderMinutes] = useState('');
+  const [scheduledReminderTime, setScheduledReminderTime] = useState('');
+  const [snoozeFeedback, setSnoozeFeedback] = useState<string | null>(null);
   const endTimeInputRef = useRef<HTMLInputElement | null>(null);
 
   // Flexible Task fields
@@ -169,6 +185,7 @@ export function ActivityModal({
 
     setError(null);
     setConfirmMode(null);
+    setSnoozeFeedback(null);
     setIsSubmitting(false);
     setEditScope('this_occurrence');
 
@@ -193,11 +210,16 @@ export function ActivityModal({
           ),
         );
         setLocation(editingActivity.location ?? '');
-        setReminderMinutes(
-          editingActivity.reminderMinutes !== undefined
-            ? String(editingActivity.reminderMinutes)
-            : '',
-        );
+        if (editingActivity.reminderTime) {
+          setReminderMinutes('custom');
+          setScheduledReminderTime(editingActivity.reminderTime);
+        } else if (editingActivity.reminderMinutes !== undefined) {
+          setReminderMinutes(String(editingActivity.reminderMinutes));
+          setScheduledReminderTime('');
+        } else {
+          setReminderMinutes('');
+          setScheduledReminderTime('');
+        }
         setDurationMinutes('');
         setPriority('medium');
         setNotes('');
@@ -221,6 +243,7 @@ export function ActivityModal({
         setNextDayStatus('same_day');
         setLocation('');
         setReminderMinutes('');
+        setScheduledReminderTime('');
 
         if (editingSeries) {
           setRepeatEnabled(true);
@@ -246,17 +269,31 @@ export function ActivityModal({
       setTrackedDurationMin(DEFAULT_SCHEDULED_DURATION_MINUTES);
       setNextDayStatus('same_day');
       setLocation('');
-      setReminderMinutes('');
+      setReminderMinutes(
+        defaultScheduledReminderMinutes !== null &&
+          defaultScheduledReminderMinutes !== undefined
+          ? String(defaultScheduledReminderMinutes)
+          : '',
+      );
+      setScheduledReminderTime('');
       setDurationMinutes('');
       setPriority('medium');
       setNotes('');
-      setReminderTime('');
+      setReminderTime(defaultFlexibleReminderTime ?? '');
       setRepeatEnabled(false);
       setWeekdays([]);
       setRecurrenceStartDate(defaultDate);
       setRecurrenceEndDate('');
     }
-  }, [open, editingActivity, editingSeries, defaultDate, categories]);
+  }, [
+    open,
+    editingActivity,
+    editingSeries,
+    defaultDate,
+    categories,
+    defaultScheduledReminderMinutes,
+    defaultFlexibleReminderTime,
+  ]);
 
   useEffect(() => {
     if (!open) return;
@@ -361,6 +398,9 @@ export function ActivityModal({
         setNextDayStatus('pending_confirm');
         return 'Confirm whether this event ends the next day or update the end time.';
       }
+      if (reminderMinutes === 'custom' && !scheduledReminderTime) {
+        return 'Please select a custom reminder time or choose a preset.';
+      }
     } else {
       if (durationMinutes.trim()) {
         const parsed = Number(durationMinutes);
@@ -407,6 +447,7 @@ export function ActivityModal({
         if (editingActivity.kind === 'scheduled') {
           const isOvernight = endTime <= startTime && nextDayStatus === 'confirmed_next_day';
           const resolvedEndDate = isOvernight ? addDaysISO(date, 1) : date;
+          const isCustomReminder = reminderMinutes === 'custom';
           await onUpdate(editingActivity.id, {
             title: title.trim(),
             date,
@@ -416,7 +457,11 @@ export function ActivityModal({
             category,
             location: location.trim() || undefined,
             description: description.trim() || undefined,
-            reminderMinutes: reminderMinutes ? Number(reminderMinutes) : undefined,
+            reminderMinutes:
+              !isCustomReminder && reminderMinutes !== ''
+                ? Number(reminderMinutes)
+                : undefined,
+            reminderTime: isCustomReminder ? scheduledReminderTime || undefined : undefined,
             completed,
           });
         } else if (
@@ -458,6 +503,7 @@ export function ActivityModal({
       } else if (kind === 'scheduled') {
         const isOvernight = endTime <= startTime && nextDayStatus === 'confirmed_next_day';
         const resolvedEndDate = isOvernight ? addDaysISO(date, 1) : date;
+        const isCustomReminder = reminderMinutes === 'custom';
         await onCreate({
           kind: 'scheduled',
           title: title.trim(),
@@ -468,7 +514,11 @@ export function ActivityModal({
           category,
           location: location.trim() || undefined,
           description: description.trim() || undefined,
-          reminderMinutes: reminderMinutes ? Number(reminderMinutes) : undefined,
+          reminderMinutes:
+            !isCustomReminder && reminderMinutes !== ''
+              ? Number(reminderMinutes)
+              : undefined,
+          reminderTime: isCustomReminder ? scheduledReminderTime || undefined : undefined,
           completed: false,
         });
       } else {
@@ -1102,8 +1152,17 @@ export function ActivityModal({
                   </label>
                   <select
                     id="activity-reminder-min"
+                    data-testid="scheduled-reminder-select"
                     value={reminderMinutes}
-                    onChange={(e) => setReminderMinutes(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setReminderMinutes(val);
+                      if (val === 'custom' && !scheduledReminderTime) {
+                        setScheduledReminderTime(startTime || '09:00');
+                      } else if (val !== 'custom') {
+                        setScheduledReminderTime('');
+                      }
+                    }}
                     className={inputBase}
                   >
                     {REMINDER_OPTIONS.map((opt) => (
@@ -1112,6 +1171,25 @@ export function ActivityModal({
                       </option>
                     ))}
                   </select>
+                  {reminderMinutes === 'custom' && (
+                    <div className="mt-2">
+                      <label
+                        htmlFor="activity-custom-reminder-time"
+                        className="mb-1 block text-[11px] font-medium text-ink-muted"
+                      >
+                        Custom reminder time
+                      </label>
+                      <input
+                        id="activity-custom-reminder-time"
+                        data-testid="scheduled-custom-reminder-input"
+                        type="time"
+                        value={scheduledReminderTime}
+                        onChange={(e) => setScheduledReminderTime(e.target.value)}
+                        className={cn(inputBase, 'tabular-nums py-1.5 text-xs')}
+                        required
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (
@@ -1159,13 +1237,48 @@ export function ActivityModal({
                   >
                     Optional Reminder
                   </label>
-                  <input
-                    id="activity-reminder-time"
-                    type="time"
-                    value={reminderTime}
-                    onChange={(e) => setReminderTime(e.target.value)}
-                    className={cn(inputBase, 'tabular-nums')}
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      id="activity-reminder-time"
+                      data-testid="flexible-reminder-time-input"
+                      type="time"
+                      value={reminderTime}
+                      onChange={(e) => setReminderTime(e.target.value)}
+                      className={cn(inputBase, 'tabular-nums')}
+                    />
+                    {reminderTime && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setReminderTime('')}
+                        aria-label="Clear flexible task reminder"
+                        className="shrink-0 px-2"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                    {FLEXIBLE_REMINDER_PRESETS.map((preset) => {
+                      const active = reminderTime === preset.time;
+                      return (
+                        <button
+                          key={preset.time}
+                          type="button"
+                          onClick={() => setReminderTime(active ? '' : preset.time)}
+                          className={cn(
+                            'rounded-full border px-2 py-0.5 text-[10px] font-medium tabular-nums transition-colors cursor-pointer',
+                            active
+                              ? 'bg-accent-soft border-border-today text-accent-text'
+                              : 'bg-surface-muted border-border-subtle text-ink-secondary hover:bg-subtle',
+                          )}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}
@@ -1210,17 +1323,63 @@ export function ActivityModal({
 
             {/* Completion Status (Edit Mode — single occurrence only) */}
             {isEditing && (!isEditingRecurringOccurrence || editScope === 'this_occurrence') && (
-              <label className="flex items-center gap-2.5 rounded-[var(--df-radius-sm)] border border-border-subtle bg-surface-muted px-3 py-2.5 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={completed}
-                  onChange={(e) => setCompleted(e.target.checked)}
-                  className="h-4 w-4 rounded accent-[var(--df-accent)] cursor-pointer"
-                />
-                <span className="text-sm font-medium text-ink-primary">
-                  Mark as completed
-                </span>
-              </label>
+              <div className="space-y-2.5">
+                <label className="flex items-center gap-2.5 rounded-[var(--df-radius-sm)] border border-border-subtle bg-surface-muted px-3 py-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={completed}
+                    onChange={(e) => setCompleted(e.target.checked)}
+                    className="h-4 w-4 rounded accent-[var(--df-accent)] cursor-pointer"
+                  />
+                  <span className="text-sm font-medium text-ink-primary">
+                    Mark as completed
+                  </span>
+                </label>
+
+                {editingActivity && !completed && onSnoozeActivity && (
+                  <div
+                    data-testid="modal-snooze-panel"
+                    className="rounded-[var(--df-radius-sm)] border border-border-subtle bg-surface-muted px-3 py-2.5 space-y-2"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-secondary">
+                        <Bell className="h-3.5 w-3.5 text-accent" />
+                        <span>Snooze reminder</span>
+                      </span>
+                      {snoozeFeedback && (
+                        <span className="text-[11px] font-medium text-accent-text">
+                          {snoozeFeedback}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {SNOOZE_OPTIONS.map((mins) => (
+                        <button
+                          key={mins}
+                          type="button"
+                          data-testid={`modal-snooze-${mins}`}
+                          disabled={isSubmitting}
+                          onClick={async () => {
+                            try {
+                              await onSnoozeActivity(editingActivity, mins);
+                              setSnoozeFeedback(
+                                `Snoozed for ${mins === 60 ? '1 hour' : `${mins} minutes`}`,
+                              );
+                            } catch (err) {
+                              setError(
+                                err instanceof Error ? err.message : 'Unable to snooze reminder.',
+                              );
+                            }
+                          }}
+                          className="rounded-full border border-border-subtle bg-surface px-2.5 py-1 text-xs font-medium text-ink-primary hover:border-accent hover:text-accent-text transition-colors cursor-pointer"
+                        >
+                          {mins === 60 ? '1 hour' : `${mins} min`}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
 
             {/* Recurring Occurrence Quick Actions (Skip / Stop / Delete Series) */}

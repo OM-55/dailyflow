@@ -71,6 +71,8 @@ interface BaseActivity {
   category: CategoryId;
   description?: string;
   completed: boolean;
+  /** Exact ISO timestamp when marked completed (used for stable completed-task ordering). */
+  completedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -87,6 +89,8 @@ export interface ScheduledEvent extends BaseActivity {
   endDate?: ISODateString;
   location?: string;
   reminderMinutes?: number;
+  /** Optional custom clock-time reminder (HH:mm) overriding relative `reminderMinutes`. */
+  reminderTime?: TimeString;
 }
 
 /**
@@ -130,6 +134,7 @@ export interface CreateScheduledEventInput {
   location?: string;
   description?: string;
   reminderMinutes?: number;
+  reminderTime?: TimeString;
   completed?: boolean;
 }
 
@@ -160,7 +165,9 @@ export interface UpdateScheduledEventInput {
   location?: string;
   description?: string;
   reminderMinutes?: number;
+  reminderTime?: TimeString;
   completed?: boolean;
+  completedAt?: string | null;
 }
 
 export interface UpdateFlexibleTaskInput {
@@ -173,6 +180,7 @@ export interface UpdateFlexibleTaskInput {
   notes?: string;
   reminderTime?: TimeString;
   completed?: boolean;
+  completedAt?: string | null;
   status?: FlexibleTaskStatus;
   position?: number;
   recurrenceCustomized?: boolean;
