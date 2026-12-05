@@ -12,6 +12,7 @@ export interface PushCapabilities {
   pushManagerSupported: boolean;
   isSecureContext: boolean;
   vapidConfigured: boolean;
+  canPromptNotificationPermission: boolean;
   canUseBackgroundPush: boolean;
   unsupportedReason: string | null;
 }
@@ -28,6 +29,25 @@ export function getBrowserNotificationPermission(): BrowserNotificationPermissio
   return Notification.permission;
 }
 
+/**
+ * Starts the browser's native Notification permission prompt immediately.
+ * MUST be invoked synchronously inside a direct user click/tap handler
+ * before any `await` or React unmount.
+ */
+export function startBrowserPermissionRequest(): Promise<BrowserNotificationPermission> | null {
+  if (typeof window === 'undefined' || typeof Notification === 'undefined') {
+    return null;
+  }
+  if (Notification.permission !== 'default') {
+    return null;
+  }
+  try {
+    return Notification.requestPermission();
+  } catch {
+    return null;
+  }
+}
+
 export function getPushCapabilities(): PushCapabilities {
   if (typeof window === 'undefined') {
     return {
@@ -36,6 +56,7 @@ export function getPushCapabilities(): PushCapabilities {
       pushManagerSupported: false,
       isSecureContext: false,
       vapidConfigured: false,
+      canPromptNotificationPermission: false,
       canUseBackgroundPush: false,
       unsupportedReason: 'Notifications require a browser environment.',
     };
@@ -53,6 +74,9 @@ export function getPushCapabilities(): PushCapabilities {
     window.matchMedia?.('(display-mode: standalone)').matches ||
     (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
 
+  const canPromptNotificationPermission =
+    notificationApiSupported && isSecureContext && !(isIOS && !isStandalone);
+
   let unsupportedReason: string | null = null;
   if (!isSecureContext) {
     unsupportedReason = 'Background push notifications require HTTPS (or localhost).';
@@ -64,7 +88,7 @@ export function getPushCapabilities(): PushCapabilities {
       'This browser does not support Web Push notifications. Use Chrome, Edge, or Android PWA.';
   } else if (!vapidConfigured) {
     unsupportedReason =
-      'Background push VAPID key is not configured yet (VITE_VAPID_PUBLIC_KEY). In-app reminders still work while DailyFlow is open.';
+      'Background push VAPID key is not configured yet (VITE_VAPID_PUBLIC_KEY). Browser and in-app notifications still work while DailyFlow is open.';
   }
 
   return {
@@ -73,13 +97,12 @@ export function getPushCapabilities(): PushCapabilities {
     pushManagerSupported,
     isSecureContext,
     vapidConfigured,
+    canPromptNotificationPermission,
     canUseBackgroundPush:
-      notificationApiSupported &&
+      canPromptNotificationPermission &&
       serviceWorkerSupported &&
       pushManagerSupported &&
-      isSecureContext &&
-      vapidConfigured &&
-      !(isIOS && !isStandalone),
+      vapidConfigured,
     unsupportedReason,
   };
 }
@@ -150,24 +173,73 @@ function arrayBufferToBase64Url(buffer: ArrayBuffer | null): string {
   return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-async function getReadyServiceWorkerRegistration(): Promise<ServiceWorkerRegistration | null> {
+async function waitForWorkerActivation(
+  worker: ServiceWorker,
+  timeoutMs: number,
+): Promise<boolean> {
+  if (worker.state === 'activated') return true;
+  if (worker.state === 'redundant') return false;
+
+  return new Promise<boolean>((resolve) => {
+    const timer = window.setTimeout(() => {
+      worker.removeEventListener('statechange', onStateChange);
+      resolve(worker.state === 'activated');
+    }, timeoutMs);
+
+    const onStateChange = () => {
+      if (worker.state === 'activated') {
+        window.clearTimeout(timer);
+        worker.removeEventListener('statechange', onStateChange);
+        resolve(true);
+      } else if (worker.state === 'redundant') {
+        window.clearTimeout(timer);
+        worker.removeEventListener('statechange', onStateChange);
+        resolve(false);
+      }
+    };
+
+    worker.addEventListener('statechange', onStateChange);
+  });
+}
+
+/**
+ * Resolves an ACTIVE ServiceWorkerRegistration so PushManager.subscribe()
+ * never fails with "no active Service Worker" on first install or update.
+ */
+export async function getReadyServiceWorkerRegistration(
+  timeoutMs = 6000,
+): Promise<ServiceWorkerRegistration | null> {
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
     return null;
   }
-  const existing = await navigator.serviceWorker.getRegistration();
-  if (existing) return existing;
+
   try {
-    return await Promise.race([
+    const existing = await navigator.serviceWorker.getRegistration();
+    if (existing?.active) {
+      return existing;
+    }
+
+    const pendingWorker = existing?.installing ?? existing?.waiting ?? null;
+    if (existing && pendingWorker) {
+      const activated = await waitForWorkerActivation(pendingWorker, timeoutMs);
+      if (activated && existing.active) {
+        return existing;
+      }
+    }
+
+    const readyReg = await Promise.race([
       navigator.serviceWorker.ready,
-      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 4000)),
+      new Promise<null>((resolve) => window.setTimeout(() => resolve(null), timeoutMs)),
     ]);
+
+    return readyReg?.active ? readyReg : null;
   } catch {
     return null;
   }
 }
 
 export async function getCurrentBrowserPushEndpoint(): Promise<string | null> {
-  const registration = await getReadyServiceWorkerRegistration();
+  const registration = await getReadyServiceWorkerRegistration(2500);
   if (!registration?.pushManager) return null;
   try {
     const sub = await registration.pushManager.getSubscription();
@@ -185,10 +257,10 @@ export async function subscribeBrowserPush(): Promise<RegisterPushSubscriptionIn
     );
   }
 
-  const registration = await getReadyServiceWorkerRegistration();
-  if (!registration?.pushManager) {
+  const registration = await getReadyServiceWorkerRegistration(6000);
+  if (!registration?.active || !registration.pushManager) {
     throw new Error(
-      'Service worker is not ready yet. Reload the installed app or production build and try again.',
+      'No active Service Worker is ready yet. Reload the production/HTTPS app (Service Workers are disabled in dev mode) and try again.',
     );
   }
 

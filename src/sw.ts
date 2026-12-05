@@ -78,6 +78,10 @@ const sw = self as unknown as SwScope;
 cleanupOutdatedCaches();
 precacheAndRoute(self.__WB_MANIFEST);
 
+// Take control of open clients as soon as this Service Worker activates
+// (still respects prompt-based SKIP_WAITING updates from PwaPrompts.tsx)
+clientsClaim();
+
 // SPA navigation fallback to /index.html (excluding /api/*)
 const navigationHandler = createHandlerBoundToURL('/index.html');
 registerRoute(

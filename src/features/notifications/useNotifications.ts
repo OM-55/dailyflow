@@ -33,6 +33,7 @@ import {
   getBrowserNotificationPermission,
   getCurrentBrowserPushEndpoint,
   getPushCapabilities,
+  getReadyServiceWorkerRegistration,
   subscribeBrowserPush,
   unsubscribeBrowserPush,
   type BrowserNotificationPermission,
@@ -54,8 +55,12 @@ export interface NotificationsState {
   clearFeedback: () => void;
   refresh: () => Promise<void>;
   updatePreferences: (patch: UpdateNotificationPreferencesInput) => Promise<void>;
-  enableNotificationsWithPermission: () => Promise<void>;
-  registerCurrentDevice: () => Promise<void>;
+  enableNotificationsWithPermission: (
+    pendingPermission?: Promise<BrowserNotificationPermission> | null,
+  ) => Promise<void>;
+  registerCurrentDevice: (
+    pendingPermission?: Promise<BrowserNotificationPermission> | null,
+  ) => Promise<void>;
   unregisterCurrentDevice: () => Promise<void>;
   toggleSubscription: (sub: PushSubscriptionRecord) => Promise<void>;
   removeSubscription: (id: string) => Promise<void>;
@@ -63,7 +68,9 @@ export interface NotificationsState {
   snoozeActivity: (activity: Activity, minutes: SnoozeMinutes) => Promise<void>;
   cancelSnooze: (id: string) => Promise<void>;
   dismissAlert: (id: string) => void;
-  sendTestNotification: () => Promise<void>;
+  sendTestNotification: (
+    pendingPermission?: Promise<BrowserNotificationPermission> | null,
+  ) => Promise<void>;
   cleanupOnSignOut: () => Promise<void>;
 }
 
@@ -198,118 +205,150 @@ export function useNotifications(
     [repository],
   );
 
-  const registerCurrentDevice = useCallback(async () => {
-    setError(null);
-    setStatusMessage(null);
-    setIsSaving(true);
-    try {
-      const currentPerm = getBrowserNotificationPermission();
-      setPermission(currentPerm);
+  const registerCurrentDevice = useCallback(
+    async (pendingPermission?: Promise<BrowserNotificationPermission> | null) => {
+      setError(null);
+      setStatusMessage(null);
+      setIsSaving(true);
+      try {
+        let resolvedPerm: BrowserNotificationPermission;
+        if (pendingPermission) {
+          resolvedPerm = await pendingPermission;
+        } else {
+          resolvedPerm = getBrowserNotificationPermission();
+          if (resolvedPerm === 'default' && typeof Notification !== 'undefined') {
+            resolvedPerm = await Notification.requestPermission();
+          }
+        }
+        if (mountedRef.current) {
+          setPermission(resolvedPerm);
+        }
 
-      if (currentPerm === 'unsupported') {
-        throw new Error('This browser does not support notifications.');
-      }
-      if (currentPerm === 'denied') {
-        throw new Error(
-          'Notification permission is blocked in your browser. Allow notifications for DailyFlow in browser site settings first.',
-        );
-      }
-
-      if (currentPerm === 'default') {
-        const requested = await Notification.requestPermission();
-        setPermission(requested);
-        if (requested !== 'granted') {
+        if (resolvedPerm === 'unsupported') {
+          throw new Error('This browser does not support notifications.');
+        }
+        if (resolvedPerm === 'denied') {
           throw new Error(
-            'Notification permission was not granted. You can enable it anytime from Settings.',
+            'Notification permission is blocked in your browser. Allow notifications for DailyFlow in browser site settings first.',
           );
         }
+        if (resolvedPerm !== 'granted') {
+          throw new Error(
+            'Notification permission was not granted. Click "Allow Browser Notifications" anytime to retry.',
+          );
+        }
+
+        if (!capabilities.canUseBackgroundPush) {
+          throw new Error(
+            capabilities.unsupportedReason ??
+              'Background push is unavailable in this environment.',
+          );
+        }
+
+        const subPayload = await subscribeBrowserPush();
+        const saved = await repository.registerSubscription(subPayload);
+        if (!mountedRef.current) return;
+
+        setCurrentEndpoint(saved.endpoint);
+        setSubscriptions((prev) => {
+          const exists = prev.some((s) => s.id === saved.id);
+          return exists ? prev.map((s) => (s.id === saved.id ? saved : s)) : [saved, ...prev];
+        });
+        setStatusMessage(`Registered "${saved.deviceLabel}" for push notifications.`);
+      } catch (err) {
+        if (mountedRef.current) {
+          setError(err instanceof Error ? err.message : 'Unable to register device.');
+        }
+      } finally {
+        if (mountedRef.current) setIsSaving(false);
       }
+    },
+    [capabilities, repository],
+  );
 
-      if (!capabilities.canUseBackgroundPush) {
-        throw new Error(
-          capabilities.unsupportedReason ??
-            'Background push is unavailable in this environment.',
-        );
-      }
+  const enableNotificationsWithPermission = useCallback(
+    async (pendingPermission?: Promise<BrowserNotificationPermission> | null) => {
+      setError(null);
+      setStatusMessage(null);
+      setIsSaving(true);
+      try {
+        let resolvedPerm: BrowserNotificationPermission;
+        if (pendingPermission) {
+          resolvedPerm = await pendingPermission;
+        } else {
+          resolvedPerm = getBrowserNotificationPermission();
+          if (resolvedPerm === 'default' && typeof Notification !== 'undefined') {
+            resolvedPerm = await Notification.requestPermission();
+          }
+        }
 
-      const subPayload = await subscribeBrowserPush();
-      const saved = await repository.registerSubscription(subPayload);
-      if (!mountedRef.current) return;
+        if (mountedRef.current) {
+          setPermission(resolvedPerm);
+        }
 
-      setCurrentEndpoint(saved.endpoint);
-      setSubscriptions((prev) => {
-        const exists = prev.some((s) => s.id === saved.id);
-        return exists ? prev.map((s) => (s.id === saved.id ? saved : s)) : [saved, ...prev];
-      });
-      setStatusMessage(`Registered "${saved.deviceLabel}" for push notifications.`);
-    } catch (err) {
-      if (mountedRef.current) {
-        setError(err instanceof Error ? err.message : 'Unable to register device.');
-      }
-    } finally {
-      if (mountedRef.current) setIsSaving(false);
-    }
-  }, [capabilities, repository]);
-
-  const enableNotificationsWithPermission = useCallback(async () => {
-    setError(null);
-    setStatusMessage(null);
-    setIsSaving(true);
-    try {
-      const currentPerm = getBrowserNotificationPermission();
-      setPermission(currentPerm);
-
-      if (currentPerm === 'default' && typeof Notification !== 'undefined') {
-        const result = await Notification.requestPermission();
-        setPermission(result);
-        if (result === 'denied') {
+        if (resolvedPerm === 'denied' && mountedRef.current) {
           setError(
             'Browser notifications were blocked. In-app reminders are enabled; you can allow browser notifications anytime in site settings.',
           );
         }
-      }
 
-      const updated = await repository.savePreferences({
-        notificationsEnabled: true,
-        timezone: detectBrowserTimezone(),
-      });
-      if (mountedRef.current) {
-        setPreferences(updated);
-      }
-
-      // Automatically register Web Push subscription if permission granted & VAPID configured
-      if (getBrowserNotificationPermission() === 'granted' && capabilities.canUseBackgroundPush) {
-        try {
-          const subPayload = await subscribeBrowserPush();
-          const saved = await repository.registerSubscription(subPayload);
-          if (mountedRef.current) {
-            setCurrentEndpoint(saved.endpoint);
-            setSubscriptions((prev) => {
-              const exists = prev.some((s) => s.id === saved.id);
-              return exists
-                ? prev.map((s) => (s.id === saved.id ? saved : s))
-                : [saved, ...prev];
-            });
-            setStatusMessage('Notifications enabled and this device is registered for push.');
-          }
-        } catch {
-          if (mountedRef.current) {
-            setStatusMessage(
-              'Notifications enabled. Register this device in Device Management when ready for background push.',
-            );
-          }
+        const updated = await repository.savePreferences({
+          notificationsEnabled: true,
+          timezone: detectBrowserTimezone(),
+        });
+        if (mountedRef.current) {
+          setPreferences(updated);
         }
-      } else if (mountedRef.current) {
-        setStatusMessage('Notifications enabled.');
+
+        if (resolvedPerm === 'granted' && capabilities.canUseBackgroundPush) {
+          try {
+            const subPayload = await subscribeBrowserPush();
+            const saved = await repository.registerSubscription(subPayload);
+            if (mountedRef.current) {
+              setCurrentEndpoint(saved.endpoint);
+              setSubscriptions((prev) => {
+                const exists = prev.some((s) => s.id === saved.id);
+                return exists
+                  ? prev.map((s) => (s.id === saved.id ? saved : s))
+                  : [saved, ...prev];
+              });
+              setStatusMessage('Notifications enabled and this device is registered for push.');
+            }
+          } catch (pushErr) {
+            if (mountedRef.current) {
+              const reason =
+                pushErr instanceof Error
+                  ? pushErr.message
+                  : 'Unexpected push subscription error.';
+              setError(`Push subscription failed: ${reason}`);
+              setStatusMessage(
+                'Browser notifications are enabled, but background push registration failed. See the error above.',
+              );
+            }
+          }
+        } else if (resolvedPerm === 'granted' && mountedRef.current) {
+          setStatusMessage(
+            capabilities.vapidConfigured
+              ? 'Browser notifications allowed and enabled.'
+              : 'Browser notifications allowed and enabled. Configure VITE_VAPID_PUBLIC_KEY and deploy Edge Functions for closed-app background push.',
+          );
+        } else if (resolvedPerm === 'default' && mountedRef.current) {
+          setStatusMessage(
+            'In-app notifications enabled. Browser permission prompt was dismissed—click "Allow Browser Notifications" anytime to enable OS alerts.',
+          );
+        } else if (mountedRef.current) {
+          setStatusMessage('In-app notifications enabled.');
+        }
+      } catch (err) {
+        if (mountedRef.current) {
+          setError(err instanceof Error ? err.message : 'Unable to enable notifications.');
+        }
+      } finally {
+        if (mountedRef.current) setIsSaving(false);
       }
-    } catch (err) {
-      if (mountedRef.current) {
-        setError(err instanceof Error ? err.message : 'Unable to enable notifications.');
-      }
-    } finally {
-      if (mountedRef.current) setIsSaving(false);
-    }
-  }, [capabilities.canUseBackgroundPush, repository]);
+    },
+    [capabilities.canUseBackgroundPush, capabilities.vapidConfigured, repository],
+  );
 
   const unregisterCurrentDevice = useCallback(async () => {
     setError(null);
@@ -443,74 +482,114 @@ export function useNotifications(
     [repository],
   );
 
-  const sendTestNotification = useCallback(async () => {
-    setError(null);
-    setStatusMessage(null);
-    const todayIso = format(startOfDay(new Date()), 'yyyy-MM-dd');
+  const sendTestNotification = useCallback(
+    async (pendingPermission?: Promise<BrowserNotificationPermission> | null) => {
+      setError(null);
+      setStatusMessage(null);
+      const todayIso = format(startOfDay(new Date()), 'yyyy-MM-dd');
 
-    // Attempt live server-side Web Push test if signed in & device registered
-    if (supabase && userId && subscriptions.some((s) => s.isActive)) {
-      try {
-        const { data: sessionData } = await supabase.auth.getSession();
-        const token = sessionData.session?.access_token;
-        if (token) {
-          const { data, error: fnErr } = await supabase.functions.invoke('send-reminders', {
-            body: { mode: 'test' },
-            headers: { Authorization: `Bearer ${token}` },
-          });
-          if (!fnErr && data && typeof data === 'object' && (data as { sent?: number }).sent) {
-            setStatusMessage(
-              `Sent live Web Push test notification to ${(data as { sent: number }).sent} device(s).`,
-            );
-            return;
+      let resolvedPerm = getBrowserNotificationPermission();
+      if (pendingPermission) {
+        try {
+          resolvedPerm = await pendingPermission;
+        } catch {
+          resolvedPerm = getBrowserNotificationPermission();
+        }
+        if (mountedRef.current) {
+          setPermission(resolvedPerm);
+        }
+      }
+
+      // Attempt live server-side Web Push test if signed in & active device registered
+      if (
+        resolvedPerm === 'granted' &&
+        supabase &&
+        userId &&
+        subscriptions.some((s) => s.isActive)
+      ) {
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          const token = sessionData.session?.access_token;
+          if (token) {
+            const { data, error: fnErr } = await supabase.functions.invoke('send-reminders', {
+              body: { mode: 'test' },
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            if (!fnErr && data && typeof data === 'object' && (data as { sent?: number }).sent) {
+              setStatusMessage(
+                `Sent live Web Push test notification to ${(data as { sent: number }).sent} device(s).`,
+              );
+              return;
+            }
           }
+        } catch {
+          // Fall through cleanly to local browser + in-app preview notification
         }
-      } catch {
-        // Fall through cleanly to local browser/in-app preview notification
       }
-    }
 
-    // Local browser Notification API + in-app alert preview
-    const alertId = `test-${Date.now()}`;
-    setActiveAlerts((prev) => [
-      {
-        id: alertId,
-        idempotencyKey: alertId,
-        type: 'scheduled',
-        title: 'DailyFlow Test Reminder',
-        body: 'In-app reminders are active. Deploy the Supabase Edge Function + VAPID keys for closed-app background push.',
-        date: todayIso,
-        firedAt: new Date().toISOString(),
-      },
-      ...prev.slice(0, 3),
-    ]);
+      // Local browser Notification API + in-app alert preview
+      const alertId = `test-${Date.now()}`;
+      setActiveAlerts((prev) => [
+        {
+          id: alertId,
+          idempotencyKey: alertId,
+          type: 'scheduled',
+          title: 'DailyFlow Test Reminder',
+          body:
+            resolvedPerm === 'granted'
+              ? 'Browser and in-app notifications are active on this device.'
+              : 'In-app reminders are active. Allow browser notifications to receive OS-level alerts.',
+          date: todayIso,
+          firedAt: new Date().toISOString(),
+        },
+        ...prev.slice(0, 3),
+      ]);
 
-    if (getBrowserNotificationPermission() === 'granted') {
-      try {
-        const reg = await navigator.serviceWorker?.getRegistration();
-        if (reg) {
-          await reg.showNotification('DailyFlow Test Reminder', {
-            body: 'Browser notifications are working on this device.',
-            icon: '/icons/icon-192.png',
-            badge: '/icons/icon-192.png',
-            tag: 'dailyflow-test',
-            data: { url: `/app?date=${todayIso}` },
-          });
-        } else {
-          new Notification('DailyFlow Test Reminder', {
-            body: 'Browser notifications are working on this device.',
-            icon: '/icons/icon-192.png',
-          });
+      if (resolvedPerm === 'granted') {
+        try {
+          const reg = await getReadyServiceWorkerRegistration(2000);
+          if (reg) {
+            await reg.showNotification('DailyFlow Test Reminder', {
+              body: 'Browser notifications are working on this device.',
+              icon: '/icons/icon-192.png',
+              badge: '/icons/icon-192.png',
+              tag: 'dailyflow-test',
+              data: { url: `/app?date=${todayIso}` },
+            });
+          } else {
+            new Notification('DailyFlow Test Reminder', {
+              body: 'Browser notifications are working on this device.',
+              icon: '/icons/icon-192.png',
+            });
+          }
+          setStatusMessage('Sent browser test notification.');
+          return;
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : 'Browser notification failed.';
+          setError(`Browser notification error: ${reason}`);
+          setStatusMessage('Displayed in-app test reminder.');
+          return;
         }
-        setStatusMessage('Sent browser test notification.');
+      }
+
+      if (resolvedPerm === 'denied') {
+        setStatusMessage(
+          'Displayed in-app test reminder (browser notifications are blocked in site settings).',
+        );
         return;
-      } catch {
-        // In-app alert already shown
       }
-    }
 
-    setStatusMessage('Displayed in-app test reminder.');
-  }, [subscriptions, userId]);
+      if (resolvedPerm === 'default') {
+        setStatusMessage(
+          'Displayed in-app test reminder (browser notification permission was not granted yet).',
+        );
+        return;
+      }
+
+      setStatusMessage('Displayed in-app test reminder.');
+    },
+    [subscriptions, userId],
+  );
 
   const cleanupOnSignOut = useCallback(async () => {
     try {
@@ -559,7 +638,7 @@ export function useNotifications(
           const url = alert.activityId
             ? `/app?date=${alert.date}&activity=${alert.activityId}&kind=${alert.activityKind ?? 'scheduled'}`
             : `/app?date=${alert.date}`;
-          const reg = await navigator.serviceWorker?.getRegistration();
+          const reg = await getReadyServiceWorkerRegistration(1500);
           if (reg) {
             await reg.showNotification(alert.title, {
               body: alert.body,

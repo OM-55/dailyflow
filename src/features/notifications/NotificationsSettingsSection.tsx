@@ -26,6 +26,7 @@ import {
 } from '@/types/notification';
 import { buildDailyAgendaSummary, formatTime12h } from './reminderLogic';
 import type { NotificationsState } from './useNotifications';
+import { startBrowserPermissionRequest } from './webPushClient';
 
 export interface NotificationsSettingsSectionProps {
   notifications: NotificationsState;
@@ -82,9 +83,28 @@ export function NotificationsSettingsSection({
     await notifications.enableNotificationsWithPermission();
   };
 
-  const handleConfirmEnableWithPermission = async () => {
+  const handleConfirmEnableWithPermission = () => {
+    // Call Notification.requestPermission() synchronously inside the click handler
+    // BEFORE updating React state or unmounting the clicked button.
+    const pendingPermission = startBrowserPermissionRequest();
     setShowPermissionExplainer(false);
-    await notifications.enableNotificationsWithPermission();
+    void notifications.enableNotificationsWithPermission(pendingPermission);
+  };
+
+  const handleDirectAllowBrowserNotifications = () => {
+    const pendingPermission = startBrowserPermissionRequest();
+    setShowPermissionExplainer(false);
+    void notifications.enableNotificationsWithPermission(pendingPermission);
+  };
+
+  const handleRegisterCurrentDeviceClick = () => {
+    const pendingPermission = startBrowserPermissionRequest();
+    void notifications.registerCurrentDevice(pendingPermission);
+  };
+
+  const handleTestNotificationClick = () => {
+    const pendingPermission = startBrowserPermissionRequest();
+    void notifications.sendTestNotification(pendingPermission);
   };
 
   const permissionBadge = (() => {
@@ -126,7 +146,7 @@ export function NotificationsSettingsSection({
           variant="secondary"
           size="sm"
           disabled={isSaving}
-          onClick={() => void notifications.sendTestNotification()}
+          onClick={handleTestNotificationClick}
           data-testid="send-test-notification-btn"
         >
           <Send className="h-3.5 w-3.5" />
@@ -221,6 +241,37 @@ export function NotificationsSettingsSection({
                   </button>
                 </div>
 
+                {/* Direct Allow Browser Notifications Banner (always reachable when permission === 'default') */}
+                {permission === 'default' &&
+                  capabilities.canPromptNotificationPermission &&
+                  !showPermissionExplainer && (
+                    <div
+                      data-testid="allow-browser-notifications-banner"
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--df-radius-sm)] border border-border-today bg-accent-soft/50 px-3.5 py-3"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-ink-primary">
+                          Browser notification permission is not granted on this device
+                        </p>
+                        <p className="text-xs text-ink-secondary mt-0.5 leading-relaxed">
+                          Allow notifications so DailyFlow can alert you for upcoming tasks and your
+                          daily agenda.
+                        </p>
+                      </div>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        disabled={isSaving}
+                        onClick={handleDirectAllowBrowserNotifications}
+                        data-testid="allow-browser-notifications-btn"
+                        className="shrink-0"
+                      >
+                        <Bell className="h-3.5 w-3.5" />
+                        <span>Allow Browser Notifications</span>
+                      </Button>
+                    </div>
+                  )}
+
                 {/* Friendly Pre-Permission Explanation Prompt (never shown if denied) */}
                 {showPermissionExplainer && (
                   <div
@@ -240,7 +291,8 @@ export function NotificationsSettingsSection({
                         variant="primary"
                         size="sm"
                         disabled={isSaving}
-                        onClick={() => void handleConfirmEnableWithPermission()}
+                        onClick={handleConfirmEnableWithPermission}
+                        data-testid="allow-and-enable-btn"
                       >
                         Allow &amp; Enable
                       </Button>
@@ -652,8 +704,12 @@ export function NotificationsSettingsSection({
                   <Button
                     variant="primary"
                     size="sm"
-                    disabled={isSaving || !capabilities.canUseBackgroundPush}
-                    onClick={() => void notifications.registerCurrentDevice()}
+                    disabled={
+                      isSaving ||
+                      !capabilities.canPromptNotificationPermission ||
+                      permission === 'denied'
+                    }
+                    onClick={handleRegisterCurrentDeviceClick}
                     data-testid="register-device-btn"
                   >
                     <Bell className="h-3.5 w-3.5" />
